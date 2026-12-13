@@ -11,4 +11,4 @@ build/
 *.tmp
 .env
 # Ignore future simulation/sweep outputs; archive published datasets externally or via Git LFS.
-runs/
+runs
