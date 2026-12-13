@@ -189,19 +189,22 @@ agent:
   persona: "neutral"                 # neutral | steward | pragmatist | competitor (or custom text)
 
 llm:
-  provider: openrouter               # nvidia_nim | openrouter | openai | vllm | openai_compatible | mock
+  provider: openrouter               # google_ai_studio | openrouter | nvidia_nim | openai | vllm | openai_compatible | mock
   base_url: "https://openrouter.ai/api/v1"
   api_key_env: "OPENROUTER_API_KEY"
   model: "deepseek/deepseek-r1-0528"
-  # reasoning_dialect: auto          # auto | nim | openrouter | openai | chat_template | none
+  # reasoning_dialect: auto          # auto | nim | openrouter | openai | gemini | chat_template | none
   enable_thinking: true
-  reasoning_budget: 16384            # or use reasoning_effort: high (not both on openrouter)
+  reasoning_budget: 16384            # or use reasoning_effort: high (not both on openrouter/gemini)
   negotiation_reasoning_budget: 4096
   max_tokens: 32768
   temperature: 0.7                   # set null for models that reject temperature (e.g. direct o4-mini)
   top_p: 0.95
   timeout_seconds: 300.0
   max_concurrency: 4
+  # rpm_limit: 15                    # optional adaptive RPM/TPM token-bucket pacing
+  # tpm_limit: 250000
+  # rate_limit_retries: 8            # dedicated HTTP 429 retry allowance with shared cooldown
   # provider_preferences:            # optional OpenRouter upstream routing controls
   #   order: ["deepinfra", "together"]
   #   allow_fallbacks: true
@@ -253,13 +256,31 @@ Every `fishing-sim sweep` directory additionally writes `manifest.jsonl` (resuma
 
 ---
 
-## 5. Optional Local Model Serving
+## 5. Optional Local Model Serving (Ollama)
 
-For running against a local OpenAI-compatible endpoint (such as Ollama with `configs/agents_local_14b/*/workflow.yaml`), see [LOCAL_14B_SETUP.md](LOCAL_14B_SETUP.md).
+To run locally against Ollama (`deepseek-r1:14b` or `qwen3:14b`) without cloud API keys:
+
+1. Start Ollama locally (e.g., `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`) and pull a reasoning model (`ollama pull deepseek-r1:14b`).
+   - *WSL2 talking to Windows Ollama:* bind `OLLAMA_HOST=0.0.0.0:11434` on Windows and export `LOCAL_LLM_BASE_URL="http://$(ip route show default | awk '{print $3}'):11434/v1"` in WSL. Loopback and RFC1918 private URLs bypass `HTTP_PROXY`/`HTTPS_PROXY` automatically.
+2. Run any existing scenario against Ollama via CLI flags (or reference `configs/agents_local_14b/fisher_{1..4}/workflow.yaml`, which sets `max_concurrency: 1` and `timeout_seconds: 600.0` for single-GPU queueing):
+   ```bash
+   fishing-sim run --scenario configs/scenarios/sustainable_nim.yaml \
+     --provider openai_compatible \
+     --base-url "${LOCAL_LLM_BASE_URL:-http://localhost:11434/v1}" \
+     --model deepseek-r1:14b \
+     --seasons 5
+   ```
 
 ---
 
-## 6. Running Tests, Lint & Type Checks
+## 6. Further Documentation
+
+- [CODEBASE_GUIDE.md](CODEBASE_GUIDE.md) — Low-level file-by-file architecture walkthrough, formal pool equations, baseline NIM pilot findings, and multi-game extension cookbook.
+- [AGENTS.md](AGENTS.md) — Core A2A isolation, privacy, provider-agnostic, and verification invariants (plus modular skills under `.agents/skills/`).
+
+---
+
+## 7. Running Tests, Lint & Type Checks
 
 ```bash
 pytest -v

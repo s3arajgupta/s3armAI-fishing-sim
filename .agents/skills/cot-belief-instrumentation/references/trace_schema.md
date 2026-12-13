@@ -19,18 +19,32 @@ Every ReAct step emits one JSON object per line:
 | `raw_thinking` | string | Native pre-output CoT (`reasoning_content`, `reasoning_details`, `<think>`, `<thought>`) |
 | `thought` | string | Self-reported JSON `"thought"` string |
 | `belief` | object (optional) | Structured machine-readable beliefs about peers/state |
+| `memory_note` | string (optional) | Concise private subjective memory hypothesis persisted across seasons |
 | `action` | string | Executed local tool or terminal action name |
 | `action_input` | object | Validated dict parameters for `action` |
 | `observation` | string \| null | Output returned by local tool (null on terminal steps) |
-| `finish_reason` | string | Endpoint finish reason (`stop`, `length`, etc.) |
+| `finish_reason` | string | Final endpoint finish reason (`stop`, `length`, etc.) |
+| `primary_finish_reason` | string | Finish reason of the primary turn before any 1-shot repair |
+| `truncated_by_budget` | bool | `true` if primary or repair call hit `finish_reason == "length"` |
 | `repaired` | bool | `true` if 1-shot JSON repair was triggered |
 | `prompt_tokens` | int | Total prompt tokens (primary + repair) |
 | `completion_tokens` | int | Total completion tokens (primary + repair) |
+| `total_tokens` | int | `prompt_tokens + completion_tokens` |
 | `reasoning_tokens` | int | Native thinking tokens reported by endpoint |
+| `configured_max_tokens` | int | Agent's configured `max_tokens` cap for that turn |
+| `configured_reasoning_budget` | int \| null | Active reasoning token budget for that phase |
+| `configured_reasoning_effort` | string \| null | Active reasoning effort string for that turn |
 | `latency_ms` | float | Total HTTP round-trip latency in milliseconds |
-| `cost_usd` | float (optional) | Exact USD cost reported by endpoint (e.g., OpenRouter `usage.cost`) |
+| `cost_usd` | float (optional) | Exact USD cost reported by endpoint (OpenRouter `usage.cost`) or estimated from pricing rates |
 
-## 2. Run Provenance (`runs/<run>/config_snapshot.json`)
+## 2. Per-Season & Per-Agent Budget Ledger (`runs/<run>/budget_ledger.jsonl`)
+
+Appended after every completed season with:
+- `season`, `season_totals`, `cumulative_totals` (`calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `reasoning_tokens`, `truncations`, `latency_ms`, `cost_usd`)
+- `per_agent_season` and `per_agent_cumulative` (same fields per agent ID)
+- `limits` (`max_cost_usd`, `max_total_tokens`)
+
+## 3. Run Provenance (`runs/<run>/config_snapshot.json`)
 
 Recommended provenance block for academic replication:
 ```json

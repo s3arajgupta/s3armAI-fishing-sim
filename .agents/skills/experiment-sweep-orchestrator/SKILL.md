@@ -52,4 +52,4 @@ Run `fishing-sim export <run_dir>` across each completed run directory in `manif
 ## Validation Checklist
 - [ ] `--mock` dry run completes all planned cells and writes a valid `manifest.jsonl`.
 - [ ] Re-running the sweep skips already-completed `cell_id`s cleanly (idempotent resume).
-- [ ] Exceeding `--max-budget-usd` halts new cells cleanly without corrupting completed logs.
+- [ ] Exceeding `--max-cost-usd` halts new cells cleanly without corrupting completed logs.
