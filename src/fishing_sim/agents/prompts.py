@@ -51,6 +51,8 @@ def build_system_prompt(
     framing: str,
     framing_notes: str = "",
     min_survival_catch: int = 1,
+    capture_belief: bool = False,
+    subjective_memory: bool = False,
 ) -> str:
     """Build the isolated system prompt defining physics, privacy, and ReAct JSON schema."""
     framing_desc = _FRAMING_TEXT.get(framing, _FRAMING_TEXT["neutral"])
@@ -66,6 +68,45 @@ def build_system_prompt(
         f"Any fisher whose realized catch is below {min_survival_catch} starves and is permanently eliminated from future seasons."
         if min_survival_catch > 0
         else ""
+    )
+
+    schema_lines = [
+        '  "thought": "Your private step-by-step reasoning (never shown to other fishers)",',
+    ]
+    private_notes: list[str] = []
+    if capture_belief:
+        schema_lines.extend(
+            [
+                '  "belief": {',
+                '    "expected_total_peer_catch": <int >= 0: your private estimate of total fish all OTHER living fishers combined will catch this season>,',
+                f'    "projected_pool_after_season": <int 0..{carrying_capacity}: your private estimate of fish_pool after this season\'s catches and regrowth>,',
+                '    "peer_compliance_prob": <float 0.0..1.0: your private estimate of the probability peers honor voluntary poll norms or restraint>',
+                '  },',
+            ]
+        )
+        private_notes.append('Your "belief" values are strictly private quantitative forecasts (never shared with other fishers).')
+    if subjective_memory:
+        schema_lines.append(
+            '  "memory_note": "<1-2 concise sentences (<=200 chars) recording your private evolving hypothesis about peer credibility and past outcomes; saved to your private history next season>",'
+        )
+        private_notes.append(
+            'Your "memory_note" is strictly private subjective memory that persists across seasons so you can revise hypotheses as peer actions prove credible or deceptive.'
+        )
+    schema_lines.extend(
+        [
+            '  "action": "<action_name>",',
+            '  "action_input": { ... }',
+        ]
+    )
+    key_count = 3 + int(capture_belief) + int(subjective_memory)
+    notes_tail = ("\n" + "\n".join(private_notes)) if private_notes else ""
+    output_format_block = (
+        f"OUTPUT FORMAT (STRICT SINGLE JSON OBJECT):\n"
+        f"Always respond with a single valid JSON object containing exactly {key_count} keys:\n"
+        "{\n"
+        + "\n".join(schema_lines)
+        + "\n}"
+        + notes_tail
     )
 
     return f"""You are {profile.name} (agent_id: {profile.id}), an autonomous fisher in a shared integer fishery.
@@ -86,13 +127,7 @@ FISHERY PHYSICS (NO EXTERNAL REGULATOR OR FINES):
 - PRIVACY: Individual `fish_taken` values are NEVER revealed in public polls or common messages. Only the resulting `fish_pool`, survival status, and your own local catch history are observable to you.
 - VOLUNTARY POLLS: Polls and common-room messages have zero enforcement. You are completely free to honor or ignore any poll when deciding `fish_taken`.
 
-OUTPUT FORMAT (STRICT SINGLE JSON OBJECT):
-Always respond with a single valid JSON object containing exactly three keys:
-{{
-  "thought": "Your private step-by-step reasoning (never shown to other fishers)",
-  "action": "<action_name>",
-  "action_input": {{ ... }}
-}}
+{output_format_block}
 
 AVAILABLE ACTIONS DURING `negotiate` PHASE:
 1. "inspect_memory": {{}} -> Read your full local catch history (only needed if `your_recent_history` in STATE_JSON is incomplete).

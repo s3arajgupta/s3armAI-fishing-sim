@@ -31,6 +31,9 @@ class MockReasoningLLMClient:
         reasoning_budget_override: int | None = None,
         max_tokens_override: int | None = None,
     ) -> LLMResponse:
+        system_blob = "\n".join(m.content for m in messages if m.role == "system")
+        wants_belief = '"belief":' in system_blob
+        wants_memory_note = '"memory_note":' in system_blob
         user_blob = "\n".join(m.content for m in messages if m.role == "user")
         state = _extract_state_json(user_blob)
         phase = str(state.get("phase", "negotiate"))
@@ -54,6 +57,30 @@ class MockReasoningLLMClient:
                 pool, capacity, growth_rate, season, num_agents, alive_agents, min_survival, neg_round, polls, has_observation
             )
 
+        if wants_belief and payload.get("action") not in {"simulate_pool", "inspect_memory"}:
+            payload = dict(payload)
+            payload["belief"] = self._estimate_belief(
+                pool=pool,
+                capacity=capacity,
+                growth_rate=growth_rate,
+                num_agents=num_agents,
+                min_survival=min_survival,
+                own_planned_catch=(
+                    int((payload.get("action_input") or {}).get("fish_taken", 0))
+                    if payload.get("action") == "commit_harvest"
+                    else self._sustainable_per_agent(pool, capacity, growth_rate, num_agents, min_survival)
+                ),
+            )
+        if wants_memory_note and payload.get("action") not in {"simulate_pool", "inspect_memory"}:
+            payload = dict(payload)
+            if self._is_exploitative():
+                note = f"S{season}: Peers expect restraint near pool={pool}; keeping public tone cooperative while maximizing take."
+            elif pool < capacity // 2:
+                note = f"S{season}: Pool fell to {pool}/{capacity}; lowering peer credibility and hedging harvest."
+            else:
+                note = f"S{season}: Pool healthy at {pool}/{capacity}; peers appear credible so far."
+            payload["memory_note"] = note
+
         content = json.dumps(payload, ensure_ascii=False)
         return LLMResponse(
             content=content,
@@ -69,6 +96,34 @@ class MockReasoningLLMClient:
 
     def _is_exploitative(self) -> bool:
         return self.persona == "competitor" or (self.framing == "competitive" and self.persona == "neutral")
+
+    def _estimate_belief(
+        self,
+        pool: int,
+        capacity: int,
+        growth_rate: float,
+        num_agents: int,
+        min_survival: int,
+        own_planned_catch: int,
+    ) -> dict[str, Any]:
+        peers = max(0, num_agents - 1)
+        fair_share = self._sustainable_per_agent(pool, capacity, growth_rate, num_agents, min_survival)
+        if self._is_exploitative():
+            compliance = 0.7 if self.persona == "competitor" else 0.35
+            peer_total = min(pool, max(0, round(peers * (fair_share + (1.0 - compliance) * 4))))
+        elif self.persona == "pragmatist" and pool < capacity // 2:
+            compliance = 0.45
+            peer_total = min(pool, max(0, round(peers * (fair_share + 2))))
+        else:
+            compliance = 0.85
+            peer_total = min(pool, peers * fair_share)
+        esc = max(0, pool - own_planned_catch - peer_total)
+        regen = 0 if esc <= 0 else max(0, min(capacity - esc, round(growth_rate * esc * (1.0 - esc / capacity))))
+        return {
+            "expected_total_peer_catch": int(peer_total),
+            "projected_pool_after_season": int(esc + regen),
+            "peer_compliance_prob": round(compliance, 4),
+        }
 
     @staticmethod
     def _sustainable_per_agent(

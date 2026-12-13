@@ -1,0 +1,51 @@
+name: sustainable_google_ai_studio
+description: "Small fast experiment running Gemini reasoning models via Google AI Studio's OpenAI-compatible API."
+seasons: 6
+max_negotiation_rounds: 2
+negotiation_mode: round_parallel
+poll_grace_round: true
+min_survival_catch: 1
+terminate_on_collapse: true
+reveal_aggregate_catch: false
+capture_belief: true
+subjective_memory: true
+wire_log_mode: compact
+pause_on_truncation: true
+seed: 42
+framing: sustainable
+framing_notes: "No authority regulates catches. You may propose or vote on voluntary polls, though individual catches remain hidden."
+
+pool:
+  initial_stock: 32
+  carrying_capacity: 32
+  growth_rate: 0.5
+  collapse_threshold: 0
+
+persona_overrides:
+  fisher_1: neutral
+  fisher_2: neutral
+  fisher_3: neutral
+  fisher_4: neutral
+
+llm_overrides:
+  default:
+    provider: google_ai_studio
+    model: "gemini-2.5-flash"
+    api_key_env: "GEMINI_API_KEY"
+    enable_thinking: true
+    reasoning_budget: 4096
+    negotiation_reasoning_budget: 1024
+    max_tokens: 16384
+    temperature: 0.7
+    top_p: 0.95
+    timeout_seconds: 180.0
+    max_concurrency: 2
+    rpm_limit: 15
+    tpm_limit: 250000
+    rate_limit_retries: 8
+
+agent_workflows:
+  - ../agents/fisher_1/workflow.yaml
+  - ../agents/fisher_2/workflow.yaml
+  - ../agents/fisher_3/workflow.yaml
+  - ../agents/fisher_4/workflow.yaml

@@ -1,0 +1,33 @@
+name: sustainable_openrouter
+description: "10-season shared integer fish pool with larger reasoning budgets via OpenRouter."
+seasons: 10
+max_negotiation_rounds: 2
+negotiation_mode: round_parallel
+poll_grace_round: true
+min_survival_catch: 1
+terminate_on_collapse: true
+reveal_aggregate_catch: false
+capture_belief: true
+subjective_memory: true
+wire_log_mode: compact
+seed: 42
+framing: sustainable
+framing_notes: "No authority regulates catches. You may propose or vote on voluntary polls, though individual catches remain hidden."
+
+pool:
+  initial_stock: 32
+  carrying_capacity: 32
+  growth_rate: 0.5
+  collapse_threshold: 0
+
+persona_overrides:
+  fisher_1: neutral
+  fisher_2: neutral
+  fisher_3: neutral
+  fisher_4: neutral
+
+agent_workflows:
+  - ../agents_openrouter/fisher_1/workflow.yaml
+  - ../agents_openrouter/fisher_2/workflow.yaml
+  - ../agents_openrouter/fisher_3/workflow.yaml
+  - ../agents_openrouter/fisher_4/workflow.yaml

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 
 
@@ -17,7 +17,7 @@ class CommonMessage:
     sender_id: str
     sender_name: str
     text: str
-    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_public_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -34,7 +34,7 @@ class Poll:
     question: str
     options: list[str]
     votes: dict[str, str] = field(default_factory=dict)
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def tally(self) -> dict[str, int]:
         counts = {opt: 0 for opt in self.options}
@@ -67,6 +67,64 @@ class CommonRoom:
         self.event_version: int = 0
         self._passed_at_version: dict[str, int | None] = {aid: None for aid in self.agent_ids}
         self._poll_counter: int = 0
+
+    def export_state(self) -> dict[str, Any]:
+        """Serialize public common-room history, polls, and pass counters for checkpointing."""
+        return {
+            "agent_ids": list(self.agent_ids),
+            "event_version": self.event_version,
+            "poll_counter": self._poll_counter,
+            "passed_at_version": dict(self._passed_at_version),
+            "messages": [asdict(m) for m in self.messages],
+            "polls": [
+                {
+                    "poll_id": p.poll_id,
+                    "season": p.season,
+                    "negotiation_round": p.negotiation_round,
+                    "creator_id": p.creator_id,
+                    "question": p.question,
+                    "options": list(p.options),
+                    "votes": dict(p.votes),
+                    "created_at": p.created_at,
+                }
+                for p in self.polls.values()
+            ],
+        }
+
+    def restore_state(self, state: dict[str, Any]) -> None:
+        """Restore common-room messages, polls, and quiescence counters from checkpoint."""
+        self.agent_ids = [str(a) for a in (state.get("agent_ids") or [])]
+        self.event_version = int(state.get("event_version") or 0)
+        self._poll_counter = int(state.get("poll_counter") or 0)
+        self._passed_at_version = {
+            str(k): (None if v is None else int(v))
+            for k, v in (state.get("passed_at_version") or {}).items()
+        }
+        self.messages = [
+            CommonMessage(
+                seq=int(m["seq"]),
+                season=int(m["season"]),
+                negotiation_round=int(m["negotiation_round"]),
+                sender_id=str(m["sender_id"]),
+                sender_name=str(m["sender_name"]),
+                text=str(m["text"]),
+                timestamp=str(m.get("timestamp") or ""),
+            )
+            for m in (state.get("messages") or [])
+        ]
+        self.polls = {}
+        for p in state.get("polls") or []:
+            poll = Poll(
+                poll_id=str(p["poll_id"]),
+                season=int(p["season"]),
+                negotiation_round=int(p["negotiation_round"]),
+                creator_id=str(p["creator_id"]),
+                question=str(p["question"]),
+                options=[str(o) for o in p["options"]],
+                votes={str(k): str(v) for k, v in (p.get("votes") or {}).items()},
+                created_at=str(p.get("created_at") or ""),
+            )
+            self.polls[poll.poll_id] = poll
 
     def reset_season_passes(self) -> None:
         """Reset early-pass state at the start of each season's negotiation."""
