@@ -1,6 +1,6 @@
 # `fishing-sim` Low-Level Codebase & Architecture Guide
 
-A complete file-by-file, function-by-function technical reference for `s3armAI-sandbox-agents` (`cloud-endpoints` branch). Designed for an experienced software engineer returning to Python (`asyncio`, `dataclasses`, `Protocol` typing, `httpx`) who wants to inspect or modify internals safely.
+A complete file-by-file, function-by-function technical reference for `s3armAI-fishing-sim` (`cloud-endpoints` branch). Designed for an experienced software engineer returning to Python (`asyncio`, `dataclasses`, `Protocol` typing, `httpx`) who wants to inspect or modify internals safely.
 
 ---
 

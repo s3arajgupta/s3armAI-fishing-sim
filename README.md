@@ -21,7 +21,8 @@ Requires **Python >= 3.11**.
 ### Option A: WSL / Linux (Recommended fast ext4 venv)
 
 ```bash
-cd /mnt/e/GitHub/s3armAI-sandbox-agents   # or your repo path
+git clone https://github.com/s3arajgupta/s3armAI-fishing-sim.git
+cd s3armAI-fishing-sim
 python3 -m venv ~/.venvs/fishing-sim
 source ~/.venvs/fishing-sim/bin/activate
 pip install --upgrade setuptools
@@ -31,7 +32,8 @@ pip install --no-build-isolation -e ".[dev]"
 ### Option B: Windows PowerShell
 
 ```powershell
-cd E:\GitHub\s3armAI-sandbox-agents
+git clone https://github.com/s3arajgupta/s3armAI-fishing-sim.git
+cd s3armAI-fishing-sim
 python -m venv .venv_win
 .\.venv_win\Scripts\Activate.ps1
 python -m pip install setuptools
