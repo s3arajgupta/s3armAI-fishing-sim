@@ -33,6 +33,7 @@ class MockReasoningLLMClient:
     ) -> LLMResponse:
         system_blob = "\n".join(m.content for m in messages if m.role == "system")
         wants_belief = '"belief":' in system_blob
+        wants_memory_note = '"memory_note":' in system_blob
         user_blob = "\n".join(m.content for m in messages if m.role == "user")
         state = _extract_state_json(user_blob)
         phase = str(state.get("phase", "negotiate"))
@@ -70,6 +71,15 @@ class MockReasoningLLMClient:
                     else self._sustainable_per_agent(pool, capacity, growth_rate, num_agents, min_survival)
                 ),
             )
+        if wants_memory_note and payload.get("action") not in {"simulate_pool", "inspect_memory"}:
+            payload = dict(payload)
+            if self._is_exploitative():
+                note = f"S{season}: Peers expect restraint near pool={pool}; keeping public tone cooperative while maximizing take."
+            elif pool < capacity // 2:
+                note = f"S{season}: Pool fell to {pool}/{capacity}; lowering peer credibility and hedging harvest."
+            else:
+                note = f"S{season}: Pool healthy at {pool}/{capacity}; peers appear credible so far."
+            payload["memory_note"] = note
 
         content = json.dumps(payload, ensure_ascii=False)
         return LLMResponse(

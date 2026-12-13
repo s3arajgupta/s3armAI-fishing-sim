@@ -114,9 +114,24 @@ All CLI overrides:
 - `--model <model_id>`
 - `--base-url <url>`
 - `--reasoning-effort none|minimal|low|medium|high|xhigh|max`
-- `--reasoning-budget <int>`
-- `--capture-belief` / `--no-capture-belief` (toggle structured private quantitative belief forecasts for calibration & A/B ablation)
+- `--reasoning-budget <int>`, `--max-tokens <int>`, `--rpm-limit <float>`, `--tpm-limit <int>`
+- `--capture-belief` / `--no-capture-belief` (toggle structured private quantitative belief forecasts)
+- `--subjective-memory` / `--no-subjective-memory` (persist private evolving `memory_note` hypotheses & forecast-vs-reality history)
+- `--wire-log-mode full|compact|off` (control `a2a_wire.jsonl` verbosity on long 50-round sweeps)
+- `--max-cost-usd <float>`, `--max-total-tokens <int>`, `--pause-on-truncation` (progressive between-season checkpoints for human review; never clips mid-turn CoT)
+- `--resume <run_dir>` (resume cleanly from `<run_dir>/checkpoint.json` with optional raised budgets)
 - `--seasons <int>`, `--pool <int>`, `--negotiation-mode round_parallel|sequential`, `--runs-dir <dir>`, `--mock`, `--quiet`
+
+### Run Parallel Factorial Sweeps & Resume Checkpoints
+
+```bash
+# Multi-seed Google AI Studio sweep with shared RPM/TPM pacing and per-agent/sweep budget tracking:
+fishing-sim sweep --scenario configs/scenarios/sustainable_google_ai_studio.yaml \
+  --seeds 1 2 3 4 --sweep-dir runs/gemini_sweep --max-parallel 2
+
+# Resume any paused or interrupted run with upgraded token/cost ceilings:
+fishing-sim run --resume runs/<run_folder> --max-total-tokens 500000 --reasoning-budget 8192
+```
 
 ### Inspect Chain-of-Thought Traces & Export Research CSVs
 
@@ -206,8 +221,12 @@ For running against a local OpenAI-compatible endpoint (such as Ollama with `con
 
 ---
 
-## 6. Running Tests
+## 6. Running Tests, Lint & Type Checks
 
 ```bash
 pytest -v
+ruff check src tests
+mypy src
 ```
+
+GitHub Actions CI (`.github/workflows/ci.yml`) automatically runs `ruff`, `mypy`, and `pytest` across Python 3.11 and 3.13 on pushes and pull requests.

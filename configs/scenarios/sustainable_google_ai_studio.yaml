@@ -8,6 +8,9 @@ min_survival_catch: 1
 terminate_on_collapse: true
 reveal_aggregate_catch: false
 capture_belief: true
+subjective_memory: true
+wire_log_mode: compact
+pause_on_truncation: true
 seed: 42
 framing: sustainable
 framing_notes: "No authority regulates catches. You may propose or vote on voluntary polls, though individual catches remain hidden."
@@ -37,6 +40,9 @@ llm_overrides:
     top_p: 0.95
     timeout_seconds: 180.0
     max_concurrency: 2
+    rpm_limit: 15
+    tpm_limit: 250000
+    rate_limit_retries: 8
 
 agent_workflows:
   - ../agents/fisher_1/workflow.yaml

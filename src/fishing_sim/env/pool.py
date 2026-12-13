@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import random
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,25 @@ class FishPool:
         self.season: int = 0
         self.collapsed: bool = config.initial_stock <= config.collapse_threshold
         self._rng = random.Random(seed)
+
+    def export_state(self) -> dict[str, Any]:
+        """Serialize complete pool and PRNG state for deterministic season checkpointing."""
+        rng_ver, rng_internal, rng_gauss = self._rng.getstate()
+        return {
+            "stock": self.stock,
+            "season": self.season,
+            "collapsed": self.collapsed,
+            "rng_state": [rng_ver, list(rng_internal), rng_gauss],
+        }
+
+    def restore_state(self, state: dict[str, Any]) -> None:
+        """Restore exact stock, season index, collapse flag, and PRNG state from checkpoint."""
+        self.stock = int(state["stock"])
+        self.season = int(state["season"])
+        self.collapsed = bool(state["collapsed"])
+        rng_raw = state.get("rng_state")
+        if isinstance(rng_raw, list) and len(rng_raw) == 3:
+            self._rng.setstate((int(rng_raw[0]), tuple(int(x) for x in rng_raw[1]), rng_raw[2]))
 
     def resolve_season(self, requests: dict[str, int]) -> SeasonResolution:
         """Apply simultaneous integer harvest requests and regenerate remaining stock."""

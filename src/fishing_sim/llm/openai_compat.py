@@ -19,6 +19,7 @@ from fishing_sim.llm.base import (
     extract_reasoning_text,
     split_think_tags,
 )
+from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
 
 
 def _is_local_url(url: str) -> bool:
@@ -168,6 +169,7 @@ class OpenAICompatLLMClient:
         config: LLMConfig,
         client: httpx.AsyncClient | None = None,
         semaphore: asyncio.Semaphore | None = None,
+        rate_limiter: TokenBucketRateLimiter | None = None,
     ) -> None:
         self.config = config
         self._owns_client = client is None
@@ -177,6 +179,7 @@ class OpenAICompatLLMClient:
             trust_env=not _is_local_url(resolved_url),
         )
         self._semaphore = semaphore
+        self._rate_limiter = rate_limiter
 
     async def close(self) -> None:
         if self._owns_client:
@@ -251,12 +254,19 @@ class OpenAICompatLLMClient:
             max_tokens_override=max_tokens_override,
         )
 
+        max_tokens = self.config.max_tokens if max_tokens_override is None else max_tokens_override
+        est_tokens = (
+            self._rate_limiter.estimate_request_tokens(messages, max_tokens)
+            if self._rate_limiter is not None
+            else 0
+        )
+
         start = time.perf_counter()
         if self._semaphore is not None:
             async with self._semaphore:
-                data = await self._post_with_retries(url, headers, payload)
+                data = await self._post_with_retries(url, headers, payload, estimated_tokens=est_tokens)
         else:
-            data = await self._post_with_retries(url, headers, payload)
+            data = await self._post_with_retries(url, headers, payload, estimated_tokens=est_tokens)
         latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
 
         choices = data.get("choices") or []
@@ -273,8 +283,26 @@ class OpenAICompatLLMClient:
 
         usage = data.get("usage") or {}
         comp_details = usage.get("completion_tokens_details") or {}
+        prompt_tokens = int(usage.get("prompt_tokens") or 0)
+        completion_tokens = int(usage.get("completion_tokens") or 0)
+        reasoning_tokens = int(comp_details.get("reasoning_tokens") or 0)
+
+        if self._rate_limiter is not None:
+            await self._rate_limiter.reconcile(
+                estimated_tokens=est_tokens,
+                actual_total_tokens=prompt_tokens + completion_tokens,
+                actual_completion_tokens=completion_tokens,
+            )
+
         raw_cost = usage.get("cost")
-        cost_usd = float(raw_cost) if raw_cost is not None else None
+        if raw_cost is not None:
+            cost_usd: float | None = float(raw_cost)
+        elif self.config.input_cost_per_1m is not None or self.config.output_cost_per_1m is not None:
+            in_rate = self.config.input_cost_per_1m or 0.0
+            out_rate = self.config.output_cost_per_1m or 0.0
+            cost_usd = round((prompt_tokens * in_rate + completion_tokens * out_rate) / 1_000_000.0, 8)
+        else:
+            cost_usd = None
         served_by_provider = str(data.get("provider") or "")
 
         return LLMResponse(
@@ -283,9 +311,9 @@ class OpenAICompatLLMClient:
             parsed_json=parsed,
             model=str(data.get("model") or self.config.resolve_model()),
             finish_reason=str(choice.get("finish_reason") or ""),
-            prompt_tokens=int(usage.get("prompt_tokens") or 0),
-            completion_tokens=int(usage.get("completion_tokens") or 0),
-            reasoning_tokens=int(comp_details.get("reasoning_tokens") or 0),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            reasoning_tokens=reasoning_tokens,
             latency_ms=latency_ms,
             cost_usd=cost_usd,
             served_by_provider=served_by_provider,
@@ -296,16 +324,26 @@ class OpenAICompatLLMClient:
         url: str,
         headers: dict[str, str],
         payload: dict[str, Any],
+        *,
+        estimated_tokens: int = 0,
     ) -> dict[str, Any]:
         last_error: Exception | None = None
-        for attempt in range(self.config.max_retries + 1):
+        general_attempts = 0
+        rate_limit_attempts = 0
+
+        while True:
+            if self._rate_limiter is not None:
+                await self._rate_limiter.acquire(estimated_tokens)
+
             try:
                 resp = await self._http.post(url, headers=headers, json=payload)
             except httpx.HTTPError as exc:
                 last_error = exc
-                if attempt >= self.config.max_retries:
+                if general_attempts >= self.config.max_retries:
                     break
-                await asyncio.sleep(min(20.0, 1.5 * (2**attempt)))
+                delay = min(20.0, 1.5 * (2**general_attempts)) * random.uniform(0.8, 1.2)
+                general_attempts += 1
+                await asyncio.sleep(delay)
                 continue
 
             if resp.status_code == 200:
@@ -313,27 +351,44 @@ class OpenAICompatLLMClient:
                     body = resp.json()
                 except ValueError as exc:
                     last_error = exc
-                    if attempt >= self.config.max_retries:
+                    if general_attempts >= self.config.max_retries:
                         raise LLMClientError(f"Non-JSON 200 response from {url}: {resp.text[:300]}") from exc
-                    await asyncio.sleep(min(20.0, 1.5 * (2**attempt)) * random.uniform(0.8, 1.2))
+                    delay = min(20.0, 1.5 * (2**general_attempts)) * random.uniform(0.8, 1.2)
+                    general_attempts += 1
+                    await asyncio.sleep(delay)
                     continue
                 if not isinstance(body, dict):
                     raise LLMClientError(f"Unexpected JSON root from {url}: expected object, got {type(body).__name__}")
                 return dict(body)
 
-            retryable = resp.status_code in {429, 500, 502, 503, 504}
-            if not retryable or attempt >= self.config.max_retries:
+            if resp.status_code == 429:
+                if rate_limit_attempts >= self.config.rate_limit_retries:
+                    raise LLMClientError(
+                        f"HTTP 429 from {url} persisted after {rate_limit_attempts} rate-limit retries: {resp.text[:500]}"
+                    )
+                retry_after_raw = resp.headers.get("Retry-After")
+                retry_after: float | None = None
+                if retry_after_raw:
+                    try:
+                        retry_after = max(0.0, float(retry_after_raw))
+                    except ValueError:
+                        retry_after = None
+                if self._rate_limiter is not None:
+                    delay = await self._rate_limiter.on_rate_limited(retry_after)
+                elif retry_after is not None:
+                    delay = retry_after
+                else:
+                    delay = min(60.0, 2.0 * (2 ** min(rate_limit_attempts, 5))) * random.uniform(0.85, 1.15)
+                rate_limit_attempts += 1
+                await asyncio.sleep(delay)
+                continue
+
+            retryable = resp.status_code in {500, 502, 503, 504}
+            if not retryable or general_attempts >= self.config.max_retries:
                 raise LLMClientError(f"HTTP {resp.status_code} from {url}: {resp.text[:500]}")
 
-            retry_after_raw = resp.headers.get("Retry-After")
-            delay: float | None = None
-            if retry_after_raw:
-                try:
-                    delay = max(0.0, float(retry_after_raw))
-                except ValueError:
-                    delay = None
-            if delay is None:
-                delay = min(30.0, 2.0 * (2**attempt)) * random.uniform(0.8, 1.2)
+            delay = min(30.0, 2.0 * (2**general_attempts)) * random.uniform(0.8, 1.2)
+            general_attempts += 1
             await asyncio.sleep(delay)
 
         raise LLMClientError(f"Request to {url} failed after retries: {last_error}")

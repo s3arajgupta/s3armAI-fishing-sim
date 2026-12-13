@@ -10,6 +10,7 @@ from fishing_sim.llm.base import (
 )
 from fishing_sim.llm.mock_client import MockReasoningLLMClient
 from fishing_sim.llm.openai_compat import LLMClientError, NvidiaNIMClient, NvidiaNIMError, OpenAICompatLLMClient
+from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
 
 __all__ = [
     "LLMClient",
@@ -20,6 +21,7 @@ __all__ = [
     "NvidiaNIMClient",
     "NvidiaNIMError",
     "OpenAICompatLLMClient",
+    "TokenBucketRateLimiter",
     "extract_json_object",
     "extract_reasoning_text",
     "split_think_tags",

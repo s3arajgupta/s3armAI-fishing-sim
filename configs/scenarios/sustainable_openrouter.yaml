@@ -8,6 +8,8 @@ min_survival_catch: 1
 terminate_on_collapse: true
 reveal_aggregate_catch: false
 capture_belief: true
+subjective_memory: true
+wire_log_mode: compact
 seed: 42
 framing: sustainable
 framing_notes: "No authority regulates catches. You may propose or vote on voluntary polls, though individual catches remain hidden."

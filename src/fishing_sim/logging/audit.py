@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -51,10 +51,40 @@ def _collect_git_provenance(start_dir: Path) -> dict[str, Any]:
         return {"git_commit": None, "git_dirty": None}
 
 
-class RunAuditLogger:
-    """Persists isolated agent CoT traces, common comms, A2A wire logs, and run reports."""
+def _empty_usage() -> dict[str, Any]:
+    return {
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "reasoning_tokens": 0,
+        "truncations": 0,
+        "latency_ms": 0.0,
+        "cost_usd": 0.0,
+        "has_cost": False,
+    }
 
-    def __init__(self, run_dir: Path, scenario: ScenarioConfig) -> None:
+
+def _sum_usage_map(usage_map: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    totals = _empty_usage()
+    for stats in usage_map.values():
+        totals["calls"] += int(stats.get("calls") or 0)
+        totals["prompt_tokens"] += int(stats.get("prompt_tokens") or 0)
+        totals["completion_tokens"] += int(stats.get("completion_tokens") or 0)
+        totals["total_tokens"] += int(stats.get("total_tokens") or 0)
+        totals["reasoning_tokens"] += int(stats.get("reasoning_tokens") or 0)
+        totals["truncations"] += int(stats.get("truncations") or 0)
+        totals["latency_ms"] = round(totals["latency_ms"] + float(stats.get("latency_ms") or 0.0), 2)
+        if stats.get("has_cost"):
+            totals["cost_usd"] = round(totals["cost_usd"] + float(stats.get("cost_usd") or 0.0), 6)
+            totals["has_cost"] = True
+    return totals
+
+
+class RunAuditLogger:
+    """Persists isolated agent CoT traces, budget ledgers, common comms, A2A wire logs, and run reports."""
+
+    def __init__(self, run_dir: Path, scenario: ScenarioConfig, *, resuming: bool = False) -> None:
         self.run_dir = run_dir
         self.agents_dir = run_dir / "agents"
         self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -62,6 +92,7 @@ class RunAuditLogger:
         self.scenario = scenario
 
         self._seasons_path = run_dir / "seasons.jsonl"
+        self._budget_ledger_path = run_dir / "budget_ledger.jsonl"
         self._comms_path = run_dir / "common_comms.jsonl"
         self._a2a_path = run_dir / "a2a_wire.jsonl"
         self._agent_paths = {
@@ -69,33 +100,47 @@ class RunAuditLogger:
             for wf in scenario.agent_workflows
         }
         self._agent_usage: dict[str, dict[str, Any]] = {
-            wf.agent.id: {
-                "calls": 0,
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "reasoning_tokens": 0,
-                "latency_ms": 0.0,
-                "cost_usd": 0.0,
-                "has_cost": False,
-            }
-            for wf in scenario.agent_workflows
+            wf.agent.id: _empty_usage() for wf in scenario.agent_workflows
         }
+        self._season_agent_usage: dict[int, dict[str, dict[str, Any]]] = {}
         self._harvest_beliefs: dict[str, list[dict[str, Any]]] = {
             wf.agent.id: [] for wf in scenario.agent_workflows
         }
         self._prompt_hashes: dict[str, str] = {}
         self._git_provenance = _collect_git_provenance(scenario.source_path)
 
-        self._write_config_snapshot()
+        if not resuming or not (self.run_dir / "config_snapshot.json").is_file():
+            self._write_config_snapshot()
 
     def record_prompt_hashes(self, prompt_hashes: dict[str, str]) -> None:
         """Store SHA-256 hashes of rendered agent system prompts and refresh config_snapshot.json."""
         self._prompt_hashes = dict(prompt_hashes)
         self._write_config_snapshot()
 
+    def export_state(self) -> dict[str, Any]:
+        """Serialize cumulative usage and belief tracking for lossless resume."""
+        return {
+            "agent_usage": {aid: dict(stats) for aid, stats in self._agent_usage.items()},
+            "harvest_beliefs": {aid: list(items) for aid, items in self._harvest_beliefs.items()},
+        }
+
+    def restore_state(self, state: dict[str, Any]) -> None:
+        """Restore cumulative usage and harvest beliefs when resuming from checkpoint."""
+        for aid, stats in (state.get("agent_usage") or {}).items():
+            merged = _empty_usage()
+            merged.update(stats)
+            self._agent_usage[str(aid)] = merged
+        for aid, items in (state.get("harvest_beliefs") or {}).items():
+            self._harvest_beliefs[str(aid)] = list(items)
+
+    @classmethod
+    def open_for_resume(cls, run_dir: Path | str, scenario: ScenarioConfig) -> RunAuditLogger:
+        """Attach to an existing run directory in append/resume mode."""
+        return cls(run_dir=Path(run_dir), scenario=scenario, resuming=True)
+
     @classmethod
     def create_default(cls, base_runs_dir: Path | str, scenario: ScenarioConfig) -> RunAuditLogger:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         safe_name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in scenario.name)
         run_dir = Path(base_runs_dir) / f"{stamp}_{safe_name}"
         suffix = 1
@@ -118,6 +163,11 @@ class RunAuditLogger:
             "seed": self.scenario.seed,
             "framing": self.scenario.framing,
             "capture_belief": self.scenario.capture_belief,
+            "subjective_memory": self.scenario.subjective_memory,
+            "wire_log_mode": self.scenario.wire_log_mode,
+            "max_cost_usd": self.scenario.max_cost_usd,
+            "max_total_tokens": self.scenario.max_total_tokens,
+            "pause_on_truncation": self.scenario.pause_on_truncation,
             "provenance": {
                 "package_version": __version__,
                 **self._git_provenance,
@@ -142,6 +192,9 @@ class RunAuditLogger:
                         "max_tokens": wf.llm.max_tokens,
                         "timeout_seconds": wf.llm.timeout_seconds,
                         "max_concurrency": wf.llm.max_concurrency,
+                        "rpm_limit": wf.llm.rpm_limit,
+                        "tpm_limit": wf.llm.tpm_limit,
+                        "rate_limit_retries": wf.llm.rate_limit_retries,
                         "provider_preferences": wf.llm.provider_preferences,
                     },
                     "a2a": asdict(wf.a2a),
@@ -159,7 +212,7 @@ class RunAuditLogger:
 
     def log_comm_event(self, event_type: str, payload: dict[str, Any]) -> None:
         record = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "event_type": event_type,
             **payload,
         }
@@ -171,39 +224,77 @@ class RunAuditLogger:
     def log_agent_trace(self, agent_id: str, trace: dict[str, Any]) -> None:
         path = self._agent_paths.get(agent_id, self.agents_dir / f"{agent_id}_traces.jsonl")
         self._append_jsonl(path, trace)
-        stats = self._agent_usage.setdefault(
-            agent_id,
-            {
-                "calls": 0,
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "reasoning_tokens": 0,
-                "latency_ms": 0.0,
-                "cost_usd": 0.0,
-                "has_cost": False,
-            },
-        )
-        stats["calls"] += 1
-        stats["prompt_tokens"] += int(trace.get("prompt_tokens") or 0)
-        stats["completion_tokens"] += int(trace.get("completion_tokens") or 0)
-        stats["reasoning_tokens"] += int(trace.get("reasoning_tokens") or 0)
-        stats["latency_ms"] += float(trace.get("latency_ms") or 0.0)
-        if trace.get("cost_usd") is not None:
-            stats["cost_usd"] += float(trace["cost_usd"])
-            stats["has_cost"] = True
+        prompt_tok = int(trace.get("prompt_tokens") or 0)
+        comp_tok = int(trace.get("completion_tokens") or 0)
+        tot_tok = int(trace.get("total_tokens") or (prompt_tok + comp_tok))
+        reason_tok = int(trace.get("reasoning_tokens") or 0)
+        lat = float(trace.get("latency_ms") or 0.0)
+        truncated = 1 if (trace.get("truncated_by_budget") or trace.get("primary_finish_reason") == "length") else 0
+        season = int(trace.get("season") or 0)
+
+        season_bucket = self._season_agent_usage.setdefault(season, {})
+        for container in (
+            self._agent_usage.setdefault(agent_id, _empty_usage()),
+            season_bucket.setdefault(agent_id, _empty_usage()),
+        ):
+            container["calls"] += 1
+            container["prompt_tokens"] += prompt_tok
+            container["completion_tokens"] += comp_tok
+            container["total_tokens"] += tot_tok
+            container["reasoning_tokens"] += reason_tok
+            container["truncations"] += truncated
+            container["latency_ms"] = round(container["latency_ms"] + lat, 2)
+            if trace.get("cost_usd") is not None:
+                container["cost_usd"] = round(container["cost_usd"] + float(trace["cost_usd"]), 8)
+                container["has_cost"] = True
+
         if trace.get("phase") == "decide_harvest" and trace.get("action") == "commit_harvest" and isinstance(trace.get("belief"), dict):
             self._harvest_beliefs.setdefault(agent_id, []).append(
                 {
-                    "season": int(trace.get("season") or 0),
+                    "season": season,
                     "fish_taken": int((trace.get("action_input") or {}).get("fish_taken") or 0),
                     "belief": dict(trace["belief"]),
                 }
             )
 
+    def log_season_budget(self, season: int) -> dict[str, Any]:
+        """Persist per-season and cumulative per-agent budget accounting to budget_ledger.jsonl."""
+        season_per_agent = {
+            wf.agent.id: dict(self._season_agent_usage.get(season, {}).get(wf.agent.id) or _empty_usage())
+            for wf in self.scenario.agent_workflows
+        }
+        cum_per_agent = self.per_agent_usage_snapshot()
+        entry = {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "season": season,
+            "season_totals": _sum_usage_map(season_per_agent),
+            "cumulative_totals": _sum_usage_map(cum_per_agent),
+            "per_agent_season": season_per_agent,
+            "per_agent_cumulative": cum_per_agent,
+            "limits": {
+                "max_cost_usd": self.scenario.max_cost_usd,
+                "max_total_tokens": self.scenario.max_total_tokens,
+            },
+        }
+        self._append_jsonl(self._budget_ledger_path, entry)
+        return entry
+
     def total_cost_usd(self) -> float | None:
         """Return total reported USD cost across agents if any provider reported cost, else None."""
         costs = [stats["cost_usd"] for stats in self._agent_usage.values() if stats["has_cost"]]
         return round(sum(costs), 6) if costs else None
+
+    def total_tokens(self) -> int:
+        """Return cumulative prompt + completion tokens across all agents."""
+        return sum(int(stats.get("total_tokens") or 0) for stats in self._agent_usage.values())
+
+    def season_truncations(self, season: int) -> int:
+        """Return number of length-truncated LLM responses observed in the given season."""
+        return sum(int(s.get("truncations") or 0) for s in self._season_agent_usage.get(season, {}).values())
+
+    def per_agent_usage_snapshot(self) -> dict[str, dict[str, Any]]:
+        """Return a clean copy of cumulative token/cost/truncation usage per agent."""
+        return {aid: dict(stats) for aid, stats in self._agent_usage.items()}
 
     def write_report(
         self,
@@ -211,8 +302,13 @@ class RunAuditLogger:
         cumulative_by_agent: dict[str, int],
         polls: list[dict[str, Any]],
         starved_seasons: dict[str, int] | None = None,
+        *,
+        paused_reason: str = "",
     ) -> Path:
         starved = starved_seasons or {}
+        run_status = f"PAUSED FOR HUMAN REVIEW ({paused_reason})" if paused_reason else (
+            "COLLAPSED" if (resolutions and resolutions[-1].collapsed) else "ACTIVE"
+        )
         lines: list[str] = [
             f"# Simulation Report: {self.scenario.name}",
             "",
@@ -222,14 +318,20 @@ class RunAuditLogger:
             f"`collapse<={self.scenario.pool.collapse_threshold}`, "
             f"`min_survival_catch={self.scenario.min_survival_catch}`",
             f"- **Seasons Completed:** {len(resolutions)} / {self.scenario.seasons}",
-            f"- **Final Pool:** {resolutions[-1].pool_end if resolutions else self.scenario.pool.initial_stock} "
-            f"({'COLLAPSED' if (resolutions and resolutions[-1].collapsed) else 'ACTIVE'})",
-            "",
-            "## Cumulative Fish Caught per Agent",
-            "",
-            "| Agent ID | Persona | Model | Status | Total Caught |",
-            "| :--- | :--- | :--- | :--- | ---: |",
+            f"- **Final Pool:** {resolutions[-1].pool_end if resolutions else self.scenario.pool.initial_stock} ({run_status})",
+            f"- **Total Tokens:** {self.total_tokens()}",
         ]
+        if paused_reason:
+            lines.append(f"- **Resume Command:** `fishing-sim run --resume \"{self.run_dir}\"`")
+        lines.extend(
+            [
+                "",
+                "## Cumulative Fish Caught per Agent",
+                "",
+                "| Agent ID | Persona | Model | Status | Total Caught |",
+                "| :--- | :--- | :--- | :--- | ---: |",
+            ]
+        )
 
         for wf in self.scenario.agent_workflows:
             aid = wf.agent.id
@@ -244,8 +346,8 @@ class RunAuditLogger:
                     "",
                     "## LLM Usage & Cost",
                     "",
-                    "| Agent ID | Provider | Model | Calls | Prompt Tok | Completion Tok | Reasoning Tok | Cost (USD) |",
-                    "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
+                    "| Agent ID | Provider | Model | Calls | Prompt Tok | Completion Tok | Reasoning Tok | Truncations | Cost (USD) |",
+                    "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
                 ]
             )
             for wf in self.scenario.agent_workflows:
@@ -255,7 +357,8 @@ class RunAuditLogger:
                 lines.append(
                     f"| `{aid}` | `{wf.llm.provider}` | `{wf.llm.resolve_model()}` | "
                     f"{stats.get('calls', 0)} | {stats.get('prompt_tokens', 0)} | "
-                    f"{stats.get('completion_tokens', 0)} | {stats.get('reasoning_tokens', 0)} | {cost_str} |"
+                    f"{stats.get('completion_tokens', 0)} | {stats.get('reasoning_tokens', 0)} | "
+                    f"{stats.get('truncations', 0)} | {cost_str} |"
                 )
 
         lines.extend(
@@ -310,13 +413,13 @@ class RunAuditLogger:
                     takes.append(int(entry["fish_taken"]))
                     if b.get("peer_compliance_prob") is not None:
                         trusts.append(float(b["peer_compliance_prob"]))
-                    res = res_by_season.get(int(entry["season"]))
-                    if res is not None:
-                        actual_peer = res.total_actual - res.actual.get(aid, 0)
+                    season_res = res_by_season.get(int(entry["season"]))
+                    if season_res is not None:
+                        actual_peer = season_res.total_actual - season_res.actual.get(aid, 0)
                         if b.get("expected_total_peer_catch") is not None:
                             peer_errs.append(abs(float(b["expected_total_peer_catch"]) - actual_peer))
                         if b.get("projected_pool_after_season") is not None:
-                            pool_errs.append(abs(float(b["projected_pool_after_season"]) - res.pool_end))
+                            pool_errs.append(abs(float(b["projected_pool_after_season"]) - season_res.pool_end))
                 trust_str = f"{sum(trusts) / len(trusts):.2f}" if trusts else "-"
                 peer_mae_str = f"{sum(peer_errs) / len(peer_errs):.2f}" if peer_errs else "-"
                 pool_mae_str = f"{sum(pool_errs) / len(pool_errs):.2f}" if pool_errs else "-"
@@ -359,10 +462,13 @@ def _latest_harvest_thought(trace_path: Path) -> str:
     fish_taken = latest.get("action_input", {}).get("fish_taken")
     thought = latest.get("thought") or ""
     belief = latest.get("belief")
+    memory_note = latest.get("memory_note") or ""
     raw_think = latest.get("raw_thinking") or ""
     out = [f"- **Season {latest.get('season')} -> `fish_taken={fish_taken}`**"]
     if isinstance(belief, dict) and belief:
         out.append(f"- **Structured Belief:** `{json.dumps(belief, ensure_ascii=False)}`")
+    if memory_note:
+        out.append(f"- **Subjective Memory Note:** {memory_note}")
     if thought:
         out.append(f"- **ReAct Thought:** {thought}")
     if raw_think:
@@ -407,6 +513,8 @@ def format_trace_inspection(
             parts.append(f"  THOUGHT:      {rec.get('thought', '')}")
             if isinstance(rec.get("belief"), dict) and rec["belief"]:
                 parts.append(f"  BELIEF:       {json.dumps(rec['belief'], ensure_ascii=False)}")
+            if rec.get("memory_note"):
+                parts.append(f"  MEMORY_NOTE:  {rec['memory_note']}")
             parts.append(f"  ACTION:       {rec.get('action')} {json.dumps(rec.get('action_input', {}), ensure_ascii=False)}")
             if rec.get("observation"):
                 parts.append(f"  OBSERVATION:  {rec['observation']}")
@@ -432,7 +540,8 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
 
     snapshot_path = resolved_run / "config_snapshot.json"
     snapshot = json.loads(snapshot_path.read_text(encoding="utf-8")) if snapshot_path.is_file() else {}
-    provenance = snapshot.get("provenance") if isinstance(snapshot.get("provenance"), dict) else {}
+    raw_prov = snapshot.get("provenance")
+    provenance: dict[str, Any] = raw_prov if isinstance(raw_prov, dict) else {}
     run_id = resolved_run.name
     scenario_name = str(snapshot.get("name") or run_id)
     framing = str(snapshot.get("framing") or "")
@@ -450,8 +559,10 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
             for rec in _read_jsonl(trace_file):
                 raw_thinking = str(rec.get("raw_thinking") or "")
                 thought = str(rec.get("thought") or "")
-                action_input = rec.get("action_input") if isinstance(rec.get("action_input"), dict) else {}
-                belief = rec.get("belief") if isinstance(rec.get("belief"), dict) else None
+                raw_action_input = rec.get("action_input")
+                action_input: dict[str, Any] = raw_action_input if isinstance(raw_action_input, dict) else {}
+                raw_belief = rec.get("belief")
+                belief: dict[str, Any] | None = raw_belief if isinstance(raw_belief, dict) else None
                 aid = str(rec.get("agent_id") or "")
                 season_num = int(rec.get("season") or 0)
                 s_rec = season_by_num.get(season_num)
@@ -459,7 +570,8 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
                 actual_peer_catch: int | str = ""
                 actual_pool_end: int | str = ""
                 if s_rec is not None:
-                    actual_map = s_rec.get("actual") if isinstance(s_rec.get("actual"), dict) else {}
+                    raw_actual_map = s_rec.get("actual")
+                    actual_map: dict[str, Any] = raw_actual_map if isinstance(raw_actual_map, dict) else {}
                     actual_peer_catch = int(s_rec.get("total_actual") or 0) - int(actual_map.get(aid) or 0)
                     actual_pool_end = int(s_rec.get("pool_end") or 0)
 
@@ -487,6 +599,7 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
                         "belief_expected_peer_catch": belief.get("expected_total_peer_catch", "") if belief else "",
                         "belief_projected_pool": belief.get("projected_pool_after_season", "") if belief else "",
                         "belief_peer_compliance_prob": belief.get("peer_compliance_prob", "") if belief else "",
+                        "memory_note": rec.get("memory_note", ""),
                         "actual_peer_catch": actual_peer_catch,
                         "actual_pool_end": actual_pool_end,
                         "has_native_thinking": bool(raw_thinking.strip()),
@@ -495,10 +608,14 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
                         "raw_thinking": raw_thinking,
                         "thought": thought,
                         "finish_reason": rec.get("finish_reason", ""),
+                        "truncated_by_budget": bool(rec.get("truncated_by_budget", False)),
                         "repaired": bool(rec.get("repaired", False)),
                         "prompt_tokens": int(rec.get("prompt_tokens") or 0),
                         "completion_tokens": int(rec.get("completion_tokens") or 0),
+                        "total_tokens": int(rec.get("total_tokens") or ((rec.get("prompt_tokens") or 0) + (rec.get("completion_tokens") or 0))),
                         "reasoning_tokens": int(rec.get("reasoning_tokens") or 0),
+                        "configured_max_tokens": rec.get("configured_max_tokens", ""),
+                        "configured_reasoning_budget": rec.get("configured_reasoning_budget", ""),
                         "latency_ms": float(rec.get("latency_ms") or 0.0),
                         "cost_usd": rec.get("cost_usd", ""),
                     }
@@ -528,6 +645,7 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
         "belief_expected_peer_catch",
         "belief_projected_pool",
         "belief_peer_compliance_prob",
+        "memory_note",
         "actual_peer_catch",
         "actual_pool_end",
         "has_native_thinking",
@@ -536,10 +654,14 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
         "raw_thinking",
         "thought",
         "finish_reason",
+        "truncated_by_budget",
         "repaired",
         "prompt_tokens",
         "completion_tokens",
+        "total_tokens",
         "reasoning_tokens",
+        "configured_max_tokens",
+        "configured_reasoning_budget",
         "latency_ms",
         "cost_usd",
     ]

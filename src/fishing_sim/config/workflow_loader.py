@@ -18,6 +18,7 @@ DEFAULT_NIM_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 VALID_REASONING_DIALECTS = {"auto", "nim", "openrouter", "openai", "gemini", "chat_template", "none"}
 VALID_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+VALID_WIRE_LOG_MODES = {"full", "compact", "off"}
 
 
 @dataclass(frozen=True)
@@ -131,7 +132,12 @@ class LLMConfig:
     top_p: float | None = 0.95
     timeout_seconds: float = 300.0
     max_retries: int = 4
+    rate_limit_retries: int = 8
     max_concurrency: int | None = None
+    rpm_limit: float | None = None
+    tpm_limit: int | None = None
+    input_cost_per_1m: float | None = None
+    output_cost_per_1m: float | None = None
     provider_preferences: dict[str, Any] | None = None
     extra_headers: dict[str, str] = field(default_factory=dict)
     extra_body: dict[str, Any] = field(default_factory=dict)
@@ -192,6 +198,16 @@ class LLMConfig:
                 )
         if self.max_concurrency is not None and self.max_concurrency <= 0:
             raise ValueError("max_concurrency must be positive when set")
+        if self.rate_limit_retries < 0:
+            raise ValueError("rate_limit_retries must be non-negative")
+        if self.rpm_limit is not None and self.rpm_limit <= 0:
+            raise ValueError("rpm_limit must be positive when set")
+        if self.tpm_limit is not None and self.tpm_limit <= 0:
+            raise ValueError("tpm_limit must be positive when set")
+        if self.input_cost_per_1m is not None and self.input_cost_per_1m < 0:
+            raise ValueError("input_cost_per_1m must be non-negative when set")
+        if self.output_cost_per_1m is not None and self.output_cost_per_1m < 0:
+            raise ValueError("output_cost_per_1m must be non-negative when set")
 
     def resolve_base_url(self) -> str:
         """Resolve optional base_url_env override (e.g. Brev/WSL endpoints), falling back to base_url."""
@@ -280,6 +296,11 @@ class ScenarioConfig:
     min_survival_catch: int = 1
     framing_notes: str = ""
     capture_belief: bool = False
+    subjective_memory: bool = False
+    wire_log_mode: str = "full"
+    max_cost_usd: float | None = None
+    max_total_tokens: int | None = None
+    pause_on_truncation: bool = False
     persona_overrides: dict[str, str] = field(default_factory=dict)
     llm_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -294,6 +315,14 @@ class ScenarioConfig:
             raise ValueError(
                 f"negotiation_mode must be 'round_parallel' or 'sequential', got {self.negotiation_mode!r}"
             )
+        if self.wire_log_mode not in VALID_WIRE_LOG_MODES:
+            raise ValueError(
+                f"wire_log_mode must be one of {sorted(VALID_WIRE_LOG_MODES)}, got {self.wire_log_mode!r}"
+            )
+        if self.max_cost_usd is not None and self.max_cost_usd <= 0:
+            raise ValueError("max_cost_usd must be positive when set")
+        if self.max_total_tokens is not None and self.max_total_tokens <= 0:
+            raise ValueError("max_total_tokens must be positive when set")
         if not self.agent_workflows:
             raise ValueError("Scenario must define at least one agent workflow")
 
@@ -331,7 +360,26 @@ def _merge_llm_raw(base_raw: dict[str, Any], override: dict[str, Any] | None) ->
     if not override:
         return merged
 
-    clean_override = {k: v for k, v in override.items() if v is not None or k in {"reasoning_budget", "reasoning_effort", "negotiation_reasoning_budget", "temperature", "top_p", "max_concurrency", "use_max_completion_tokens", "provider_preferences"}}
+    clean_override = {
+        k: v
+        for k, v in override.items()
+        if v is not None
+        or k
+        in {
+            "reasoning_budget",
+            "reasoning_effort",
+            "negotiation_reasoning_budget",
+            "temperature",
+            "top_p",
+            "max_concurrency",
+            "rpm_limit",
+            "tpm_limit",
+            "input_cost_per_1m",
+            "output_cost_per_1m",
+            "use_max_completion_tokens",
+            "provider_preferences",
+        }
+    }
     new_provider = clean_override.get("provider")
     old_provider = merged.get("provider", "nvidia_nim")
 
@@ -383,6 +431,10 @@ def _build_llm_config(raw: dict[str, Any]) -> LLMConfig:
 
     neg_budget_raw = raw.get("negotiation_reasoning_budget")
     max_conc_raw = raw.get("max_concurrency")
+    rpm_raw = raw.get("rpm_limit")
+    tpm_raw = raw.get("tpm_limit")
+    in_cost_raw = raw.get("input_cost_per_1m")
+    out_cost_raw = raw.get("output_cost_per_1m")
     temp_raw = raw.get("temperature", 0.7) if "temperature" in raw else 0.7
     top_p_raw = raw.get("top_p", 0.95) if "top_p" in raw else 0.95
     use_mct_raw = raw.get("use_max_completion_tokens")
@@ -406,7 +458,12 @@ def _build_llm_config(raw: dict[str, Any]) -> LLMConfig:
         top_p=None if top_p_raw is None else float(top_p_raw),
         timeout_seconds=float(raw.get("timeout_seconds", 300.0)),
         max_retries=int(raw.get("max_retries", 4)),
+        rate_limit_retries=int(raw.get("rate_limit_retries", 8)),
         max_concurrency=None if max_conc_raw is None else int(max_conc_raw),
+        rpm_limit=None if rpm_raw is None else float(rpm_raw),
+        tpm_limit=None if tpm_raw is None else int(tpm_raw),
+        input_cost_per_1m=None if in_cost_raw is None else float(in_cost_raw),
+        output_cost_per_1m=None if out_cost_raw is None else float(out_cost_raw),
         provider_preferences=dict(raw["provider_preferences"]) if isinstance(raw.get("provider_preferences"), dict) else None,
         extra_headers={str(k): str(v) for k, v in (raw.get("extra_headers") or {}).items()},
         extra_body=dict(raw.get("extra_body") or {}),
@@ -536,6 +593,11 @@ def load_scenario(
         framing=str(raw.get("framing", "neutral")),
         framing_notes=str(raw.get("framing_notes", "")),
         capture_belief=bool(raw.get("capture_belief", False)),
+        subjective_memory=bool(raw.get("subjective_memory", False)),
+        wire_log_mode=str(raw.get("wire_log_mode", "full")),
+        max_cost_usd=None if raw.get("max_cost_usd") is None else float(raw["max_cost_usd"]),
+        max_total_tokens=None if raw.get("max_total_tokens") is None else int(raw["max_total_tokens"]),
+        pause_on_truncation=bool(raw.get("pause_on_truncation", False)),
         pool=pool_cfg,
         agent_workflows=workflows,
         persona_overrides=persona_overrides,
