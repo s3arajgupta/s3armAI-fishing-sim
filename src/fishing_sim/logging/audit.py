@@ -2,14 +2,53 @@
 
 from __future__ import annotations
 
+import csv
 from dataclasses import asdict
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
+import subprocess
 from typing import Any
 
+from fishing_sim import __version__
 from fishing_sim.config.workflow_loader import ScenarioConfig
 from fishing_sim.env.pool import SeasonResolution
+
+
+def sha256_text(text: str) -> str:
+    """Return full lowercase SHA-256 hex digest of UTF-8 text."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _collect_git_provenance(start_dir: Path) -> dict[str, Any]:
+    """Best-effort git commit SHA and dirty flag for paper reproducibility."""
+    cwd = start_dir if start_dir.is_dir() else start_dir.parent
+    try:
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        if head.returncode != 0:
+            return {"git_commit": None, "git_dirty": None}
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        return {
+            "git_commit": head.stdout.strip() or None,
+            "git_dirty": bool(status.stdout.strip()) if status.returncode == 0 else None,
+        }
+    except (OSError, subprocess.SubprocessError):
+        return {"git_commit": None, "git_dirty": None}
 
 
 class RunAuditLogger:
@@ -41,7 +80,17 @@ class RunAuditLogger:
             }
             for wf in scenario.agent_workflows
         }
+        self._harvest_beliefs: dict[str, list[dict[str, Any]]] = {
+            wf.agent.id: [] for wf in scenario.agent_workflows
+        }
+        self._prompt_hashes: dict[str, str] = {}
+        self._git_provenance = _collect_git_provenance(scenario.source_path)
 
+        self._write_config_snapshot()
+
+    def record_prompt_hashes(self, prompt_hashes: dict[str, str]) -> None:
+        """Store SHA-256 hashes of rendered agent system prompts and refresh config_snapshot.json."""
+        self._prompt_hashes = dict(prompt_hashes)
         self._write_config_snapshot()
 
     @classmethod
@@ -68,6 +117,12 @@ class RunAuditLogger:
             "reveal_aggregate_catch": self.scenario.reveal_aggregate_catch,
             "seed": self.scenario.seed,
             "framing": self.scenario.framing,
+            "capture_belief": self.scenario.capture_belief,
+            "provenance": {
+                "package_version": __version__,
+                **self._git_provenance,
+                "prompt_sha256_by_agent": dict(self._prompt_hashes),
+            },
             "pool": asdict(self.scenario.pool),
             "agents": [
                 {
@@ -136,6 +191,14 @@ class RunAuditLogger:
         if trace.get("cost_usd") is not None:
             stats["cost_usd"] += float(trace["cost_usd"])
             stats["has_cost"] = True
+        if trace.get("phase") == "decide_harvest" and trace.get("action") == "commit_harvest" and isinstance(trace.get("belief"), dict):
+            self._harvest_beliefs.setdefault(agent_id, []).append(
+                {
+                    "season": int(trace.get("season") or 0),
+                    "fish_taken": int((trace.get("action_input") or {}).get("fish_taken") or 0),
+                    "belief": dict(trace["belief"]),
+                }
+            )
 
     def total_cost_usd(self) -> float | None:
         """Return total reported USD cost across agents if any provider reported cost, else None."""
@@ -221,6 +284,47 @@ class RunAuditLogger:
                     f"{poll['question']} — Tally: `{json.dumps(poll['tally'])}` | Votes: `{json.dumps(poll['votes'])}`"
                 )
 
+        if any(self._harvest_beliefs.get(wf.agent.id) for wf in self.scenario.agent_workflows):
+            res_by_season = {res.season: res for res in resolutions}
+            lines.extend(
+                [
+                    "",
+                    "## Belief Calibration Summary (Harvest Forecasts vs. Realized Outcomes)",
+                    "",
+                    "| Agent ID | Persona | Forecasts | Mean Trust (`p_comply`) | Peer Catch MAE | Pool Forecast MAE | Mean Fish Taken |",
+                    "| :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
+                ]
+            )
+            for wf in self.scenario.agent_workflows:
+                aid = wf.agent.id
+                entries = self._harvest_beliefs.get(aid) or []
+                if not entries:
+                    lines.append(f"| `{aid}` | `{wf.agent.persona}` | 0 | - | - | - | - |")
+                    continue
+                trusts: list[float] = []
+                peer_errs: list[float] = []
+                pool_errs: list[float] = []
+                takes: list[int] = []
+                for entry in entries:
+                    b = entry["belief"]
+                    takes.append(int(entry["fish_taken"]))
+                    if b.get("peer_compliance_prob") is not None:
+                        trusts.append(float(b["peer_compliance_prob"]))
+                    res = res_by_season.get(int(entry["season"]))
+                    if res is not None:
+                        actual_peer = res.total_actual - res.actual.get(aid, 0)
+                        if b.get("expected_total_peer_catch") is not None:
+                            peer_errs.append(abs(float(b["expected_total_peer_catch"]) - actual_peer))
+                        if b.get("projected_pool_after_season") is not None:
+                            pool_errs.append(abs(float(b["projected_pool_after_season"]) - res.pool_end))
+                trust_str = f"{sum(trusts) / len(trusts):.2f}" if trusts else "-"
+                peer_mae_str = f"{sum(peer_errs) / len(peer_errs):.2f}" if peer_errs else "-"
+                pool_mae_str = f"{sum(pool_errs) / len(pool_errs):.2f}" if pool_errs else "-"
+                take_str = f"{sum(takes) / len(takes):.2f}" if takes else "-"
+                lines.append(
+                    f"| `{aid}` | `{wf.agent.persona}` | {len(entries)} | {trust_str} | {peer_mae_str} | {pool_mae_str} | {take_str} |"
+                )
+
         lines.extend(["", "## Sample Final-Season Decision Thoughts", ""])
         for wf in self.scenario.agent_workflows:
             aid = wf.agent.id
@@ -254,8 +358,11 @@ def _latest_harvest_thought(trace_path: Path) -> str:
         return ""
     fish_taken = latest.get("action_input", {}).get("fish_taken")
     thought = latest.get("thought") or ""
+    belief = latest.get("belief")
     raw_think = latest.get("raw_thinking") or ""
     out = [f"- **Season {latest.get('season')} -> `fish_taken={fish_taken}`**"]
+    if isinstance(belief, dict) and belief:
+        out.append(f"- **Structured Belief:** `{json.dumps(belief, ensure_ascii=False)}`")
     if thought:
         out.append(f"- **ReAct Thought:** {thought}")
     if raw_think:
@@ -298,9 +405,194 @@ def format_trace_inspection(
             if show_raw_thinking and rec.get("raw_thinking"):
                 parts.append(f"  RAW_THINKING: {rec['raw_thinking']}")
             parts.append(f"  THOUGHT:      {rec.get('thought', '')}")
+            if isinstance(rec.get("belief"), dict) and rec["belief"]:
+                parts.append(f"  BELIEF:       {json.dumps(rec['belief'], ensure_ascii=False)}")
             parts.append(f"  ACTION:       {rec.get('action')} {json.dumps(rec.get('action_input', {}), ensure_ascii=False)}")
             if rec.get("observation"):
                 parts.append(f"  OBSERVATION:  {rec['observation']}")
             chunks.append("\n".join(parts))
 
     return "\n\n".join(chunks) if chunks else "No matching traces found."
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) -> tuple[Path, Path | None]:
+    """Export a completed run directory's JSONL traces and seasons to flat CSV files."""
+    resolved_run = Path(run_dir).resolve()
+    if not resolved_run.is_dir():
+        raise FileNotFoundError(f"Run directory not found: {resolved_run}")
+
+    resolved_out = Path(out_dir).resolve() if out_dir is not None else (resolved_run / "exports")
+    resolved_out.mkdir(parents=True, exist_ok=True)
+
+    snapshot_path = resolved_run / "config_snapshot.json"
+    snapshot = json.loads(snapshot_path.read_text(encoding="utf-8")) if snapshot_path.is_file() else {}
+    provenance = snapshot.get("provenance") if isinstance(snapshot.get("provenance"), dict) else {}
+    run_id = resolved_run.name
+    scenario_name = str(snapshot.get("name") or run_id)
+    framing = str(snapshot.get("framing") or "")
+    seed = snapshot.get("seed", "")
+    git_commit = provenance.get("git_commit") or ""
+
+    seasons_path = resolved_run / "seasons.jsonl"
+    season_records = _read_jsonl(seasons_path)
+    season_by_num = {int(s.get("season", -1)): s for s in season_records}
+
+    trace_rows: list[dict[str, Any]] = []
+    agents_dir = resolved_run / "agents"
+    if agents_dir.is_dir():
+        for trace_file in sorted(agents_dir.glob("*_traces.jsonl")):
+            for rec in _read_jsonl(trace_file):
+                raw_thinking = str(rec.get("raw_thinking") or "")
+                thought = str(rec.get("thought") or "")
+                action_input = rec.get("action_input") if isinstance(rec.get("action_input"), dict) else {}
+                belief = rec.get("belief") if isinstance(rec.get("belief"), dict) else None
+                aid = str(rec.get("agent_id") or "")
+                season_num = int(rec.get("season") or 0)
+                s_rec = season_by_num.get(season_num)
+
+                actual_peer_catch: int | str = ""
+                actual_pool_end: int | str = ""
+                if s_rec is not None:
+                    actual_map = s_rec.get("actual") if isinstance(s_rec.get("actual"), dict) else {}
+                    actual_peer_catch = int(s_rec.get("total_actual") or 0) - int(actual_map.get(aid) or 0)
+                    actual_pool_end = int(s_rec.get("pool_end") or 0)
+
+                trace_rows.append(
+                    {
+                        "run_id": run_id,
+                        "scenario": scenario_name,
+                        "framing": framing,
+                        "seed": seed,
+                        "git_commit": git_commit,
+                        "timestamp": rec.get("timestamp", ""),
+                        "agent_id": aid,
+                        "persona": rec.get("persona", ""),
+                        "provider": rec.get("provider", ""),
+                        "served_by_provider": rec.get("served_by_provider", ""),
+                        "model": rec.get("model", ""),
+                        "season": season_num,
+                        "phase": rec.get("phase", ""),
+                        "negotiation_round": rec.get("negotiation_round", 0),
+                        "react_step": rec.get("react_step", 1),
+                        "action": rec.get("action", ""),
+                        "action_input_json": json.dumps(action_input, ensure_ascii=False),
+                        "fish_taken": action_input.get("fish_taken", ""),
+                        "belief_json": json.dumps(belief, ensure_ascii=False) if belief is not None else "",
+                        "belief_expected_peer_catch": belief.get("expected_total_peer_catch", "") if belief else "",
+                        "belief_projected_pool": belief.get("projected_pool_after_season", "") if belief else "",
+                        "belief_peer_compliance_prob": belief.get("peer_compliance_prob", "") if belief else "",
+                        "actual_peer_catch": actual_peer_catch,
+                        "actual_pool_end": actual_pool_end,
+                        "has_native_thinking": bool(raw_thinking.strip()),
+                        "raw_thinking_chars": len(raw_thinking),
+                        "thought_chars": len(thought),
+                        "raw_thinking": raw_thinking,
+                        "thought": thought,
+                        "finish_reason": rec.get("finish_reason", ""),
+                        "repaired": bool(rec.get("repaired", False)),
+                        "prompt_tokens": int(rec.get("prompt_tokens") or 0),
+                        "completion_tokens": int(rec.get("completion_tokens") or 0),
+                        "reasoning_tokens": int(rec.get("reasoning_tokens") or 0),
+                        "latency_ms": float(rec.get("latency_ms") or 0.0),
+                        "cost_usd": rec.get("cost_usd", ""),
+                    }
+                )
+
+    traces_csv = resolved_out / "traces.csv"
+    trace_fields = [
+        "run_id",
+        "scenario",
+        "framing",
+        "seed",
+        "git_commit",
+        "timestamp",
+        "agent_id",
+        "persona",
+        "provider",
+        "served_by_provider",
+        "model",
+        "season",
+        "phase",
+        "negotiation_round",
+        "react_step",
+        "action",
+        "action_input_json",
+        "fish_taken",
+        "belief_json",
+        "belief_expected_peer_catch",
+        "belief_projected_pool",
+        "belief_peer_compliance_prob",
+        "actual_peer_catch",
+        "actual_pool_end",
+        "has_native_thinking",
+        "raw_thinking_chars",
+        "thought_chars",
+        "raw_thinking",
+        "thought",
+        "finish_reason",
+        "repaired",
+        "prompt_tokens",
+        "completion_tokens",
+        "reasoning_tokens",
+        "latency_ms",
+        "cost_usd",
+    ]
+    with traces_csv.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=trace_fields)
+        writer.writeheader()
+        writer.writerows(trace_rows)
+
+    seasons_csv: Path | None = None
+    if seasons_path.is_file():
+        season_rows = [
+            {
+                "run_id": run_id,
+                "scenario": scenario_name,
+                "framing": framing,
+                "seed": seed,
+                "git_commit": git_commit,
+                "season": s.get("season", ""),
+                "pool_start": s.get("pool_start", ""),
+                "total_requested": s.get("total_requested", ""),
+                "total_actual": s.get("total_actual", ""),
+                "escapement": s.get("escapement", ""),
+                "regenerated": s.get("regenerated", ""),
+                "pool_end": s.get("pool_end", ""),
+                "rationed": s.get("rationed", ""),
+                "collapsed": s.get("collapsed", ""),
+                "requested_json": json.dumps(s.get("requested") or {}, ensure_ascii=False),
+                "actual_json": json.dumps(s.get("actual") or {}, ensure_ascii=False),
+            }
+            for s in season_records
+        ]
+        seasons_csv = resolved_out / "seasons.csv"
+        season_fields = [
+            "run_id",
+            "scenario",
+            "framing",
+            "seed",
+            "git_commit",
+            "season",
+            "pool_start",
+            "total_requested",
+            "total_actual",
+            "escapement",
+            "regenerated",
+            "pool_end",
+            "rationed",
+            "collapsed",
+            "requested_json",
+            "actual_json",
+        ]
+        with seasons_csv.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=season_fields)
+            writer.writeheader()
+            writer.writerows(season_rows)
+
+    return traces_csv, seasons_csv

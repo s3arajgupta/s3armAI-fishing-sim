@@ -279,6 +279,7 @@ class ScenarioConfig:
     poll_grace_round: bool = True
     min_survival_catch: int = 1
     framing_notes: str = ""
+    capture_belief: bool = False
     persona_overrides: dict[str, str] = field(default_factory=dict)
     llm_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -534,6 +535,7 @@ def load_scenario(
         seed=int(raw.get("seed", 42)),
         framing=str(raw.get("framing", "neutral")),
         framing_notes=str(raw.get("framing_notes", "")),
+        capture_belief=bool(raw.get("capture_belief", False)),
         pool=pool_cfg,
         agent_workflows=workflows,
         persona_overrides=persona_overrides,

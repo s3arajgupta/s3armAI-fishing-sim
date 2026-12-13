@@ -10,7 +10,7 @@ import sys
 from typing import Sequence
 
 from fishing_sim.config.workflow_loader import load_dotenv_file, load_scenario
-from fishing_sim.logging.audit import format_trace_inspection
+from fishing_sim.logging.audit import export_run_to_csv, format_trace_inspection
 from fishing_sim.sim.runner import SimulationRunner
 
 
@@ -48,6 +48,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_cmd.add_argument("--reasoning-budget", type=int, default=None, help="Override reasoning_budget tokens")
     run_cmd.add_argument(
+        "--capture-belief",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Require structured private belief forecasts on terminal turns (use --no-capture-belief for A/B ablation)",
+    )
+    run_cmd.add_argument(
         "--mock",
         action="store_true",
         help="Use deterministic offline mock reasoning LLM instead of live remote LLM calls",
@@ -63,6 +69,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Hide model raw_thinking and display structured ReAct thoughts only",
     )
+
+    export_cmd = sub.add_parser("export", help="Export saved run JSONL traces and seasons to flat CSVs")
+    export_cmd.add_argument("run_dir", help="Path to runs/<timestamp>_<scenario> directory")
+    export_cmd.add_argument("--out-dir", default=None, help="Output directory (defaults to <run_dir>/exports)")
 
     return parser
 
@@ -95,6 +105,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             scenario = replace(scenario, pool=replace(scenario.pool, initial_stock=args.pool))
         if args.negotiation_mode is not None:
             scenario = replace(scenario, negotiation_mode=args.negotiation_mode)
+        if args.capture_belief is not None:
+            scenario = replace(scenario, capture_belief=args.capture_belief)
 
         printer = (lambda _: None) if args.quiet else print
         runner = SimulationRunner(
@@ -117,6 +129,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             show_raw_thinking=not args.no_raw_thinking,
         )
         print(output)
+        return 0
+
+    if args.command == "export":
+        traces_csv, seasons_csv = export_run_to_csv(
+            run_dir=Path(args.run_dir),
+            out_dir=Path(args.out_dir) if args.out_dir else None,
+        )
+        print(f"Exported: {traces_csv}")
+        if seasons_csv:
+            print(f"Exported: {seasons_csv}")
         return 0
 
     parser.print_help()

@@ -17,6 +17,11 @@ TraceObserver = Callable[[dict[str, Any]], None]
 
 _LOCAL_TOOLS = {"inspect_memory", "simulate_pool"}
 _VALID_NEGOTIATE_ACTIONS = {"post_message", "create_poll", "vote_poll", "pass"}
+_REQUIRED_BELIEF_KEYS = (
+    "expected_total_peer_catch",
+    "projected_pool_after_season",
+    "peer_compliance_prob",
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,7 @@ class IsolatedFisherAgent:
         framing: str,
         framing_notes: str = "",
         min_survival_catch: int = 1,
+        capture_belief: bool = False,
         trace_observer: TraceObserver | None = None,
         max_react_steps_per_turn: int = 5,
     ) -> None:
@@ -58,6 +64,7 @@ class IsolatedFisherAgent:
         self._framing = framing
         self._framing_notes = framing_notes
         self._min_survival_catch = min_survival_catch
+        self._capture_belief = capture_belief
         self._trace_observer = trace_observer
         self._max_react_steps = max_react_steps_per_turn
 
@@ -70,6 +77,7 @@ class IsolatedFisherAgent:
             framing=framing,
             framing_notes=framing_notes,
             min_survival_catch=min_survival_catch,
+            capture_belief=capture_belief,
         )
         self._history: list[LocalSeasonRecord] = []
         self._cumulative_fish: int = 0
@@ -77,6 +85,11 @@ class IsolatedFisherAgent:
     @property
     def agent_id(self) -> str:
         return self.workflow.agent.id
+
+    @property
+    def system_prompt(self) -> str:
+        """Read-only rendered system prompt (used by audit provenance hashing)."""
+        return self._system_prompt
 
     def get_agent_card(self) -> AgentCard:
         return AgentCard(
@@ -199,6 +212,7 @@ class IsolatedFisherAgent:
             action = str(parsed.get("action", "")).strip()
             action_input = _coerce_action_input(parsed)
             thought = str(parsed.get("thought", "")).strip()
+            belief = _normalize_belief(parsed.get("belief"), self._carrying_capacity)
 
             if action in _LOCAL_TOOLS and not is_final_step:
                 obs = self._execute_local_tool(action, action_input)
@@ -209,6 +223,7 @@ class IsolatedFisherAgent:
                     negotiation_round=neg_round,
                     react_step=step_idx,
                     thought=thought,
+                    belief=belief,
                     action=action,
                     action_input=action_input,
                     observation=obs,
@@ -235,12 +250,14 @@ class IsolatedFisherAgent:
                     pool,
                     forced_parsed,
                 )
+                forced_belief = _normalize_belief(forced_parsed.get("belief"), self._carrying_capacity) or belief
                 self._emit_trace(
                     season=season,
                     phase=phase,
                     negotiation_round=neg_round,
                     react_step=step_idx,
                     thought=str(forced_parsed.get("thought", "")).strip(),
+                    belief=forced_belief,
                     action=normalized["action"],
                     action_input=normalized["action_input"],
                     observation=obs,
@@ -256,6 +273,7 @@ class IsolatedFisherAgent:
                 negotiation_round=neg_round,
                 react_step=step_idx,
                 thought=thought,
+                belief=belief,
                 action=normalized["action"],
                 action_input=normalized["action_input"],
                 observation=None,
@@ -292,11 +310,16 @@ class IsolatedFisherAgent:
         observations: list[str],
     ) -> tuple[dict[str, Any], LLMResponse | None]:
         parsed = response.parsed_json or extract_json_object(response.content)
-        if parsed is not None and self._is_actionable(parsed, phase):
+        if parsed is not None and self._is_actionable(parsed, phase, capture_belief=self._capture_belief):
             return parsed, None
 
         # Skip extra repair round when using offline mock responses without explicit fault injection.
-        if self.workflow.llm.provider == "mock" and response.finish_reason == "stop" and parsed is not None:
+        if (
+            self.workflow.llm.provider == "mock"
+            and response.finish_reason == "stop"
+            and parsed is not None
+            and self._is_actionable(parsed, phase, capture_belief=False)
+        ):
             return parsed, None
 
         repaired_parsed, repaired_resp = await self._force_terminal_json(
@@ -318,10 +341,17 @@ class IsolatedFisherAgent:
         prior_thinking: str,
         prior_content: str = "",
     ) -> tuple[dict[str, Any], LLMResponse]:
+        belief_snippet = (
+            f'"belief": {{"expected_total_peer_catch": <int>, '
+            f'"projected_pool_after_season": <int 0..{self._carrying_capacity}>, '
+            f'"peer_compliance_prob": <float 0.0..1.0>}}, '
+            if self._capture_belief
+            else ""
+        )
         allowed = (
-            f'{{"thought": "...", "action": "commit_harvest", "action_input": {{"fish_taken": <int 0..{pool}>}}}}'
+            f'{{"thought": "...", {belief_snippet}"action": "commit_harvest", "action_input": {{"fish_taken": <int 0..{pool}>}}}}'
             if phase == "decide_harvest"
-            else '{"thought": "...", "action": "post_message|create_poll|vote_poll|pass", "action_input": {...}}'
+            else f'{{"thought": "...", {belief_snippet}"action": "post_message|create_poll|vote_poll|pass", "action_input": {{...}}}}'
         )
         thinking_excerpt = prior_thinking[-1800:] if prior_thinking else ""
         repair_user = (
@@ -349,7 +379,10 @@ class IsolatedFisherAgent:
             max_tokens_override=repair_max_tokens,
         )
         repaired = repair_resp.parsed_json or extract_json_object(repair_resp.content)
-        if repaired is not None and self._is_actionable(repaired, phase):
+        if repaired is not None and self._is_actionable(repaired, phase, capture_belief=self._capture_belief):
+            return repaired, repair_resp
+        # Preserve a valid repaired action even if the model omitted belief after 2 attempts.
+        if repaired is not None and self._is_actionable(repaired, phase, capture_belief=False):
             return repaired, repair_resp
 
         if phase == "decide_harvest":
@@ -365,7 +398,7 @@ class IsolatedFisherAgent:
         }, repair_resp
 
     @staticmethod
-    def _is_actionable(parsed: dict[str, Any], phase: str) -> bool:
+    def _is_actionable(parsed: dict[str, Any], phase: str, *, capture_belief: bool = False) -> bool:
         action = str(parsed.get("action", "")).strip()
         raw_inp = parsed.get("action_input")
         if raw_inp is not None and not isinstance(raw_inp, dict):
@@ -374,6 +407,8 @@ class IsolatedFisherAgent:
 
         if action in _LOCAL_TOOLS:
             return True
+        if capture_belief and not _has_valid_belief(parsed.get("belief")):
+            return False
         if phase == "decide_harvest":
             if action == "commit_harvest":
                 return "fish_taken" in inp
@@ -449,6 +484,7 @@ class IsolatedFisherAgent:
         observation: str | None,
         response: LLMResponse,
         repaired_response: LLMResponse | None = None,
+        belief: dict[str, Any] | None = None,
     ) -> None:
         if self._trace_observer is None:
             return
@@ -487,6 +523,8 @@ class IsolatedFisherAgent:
             "reasoning_tokens": response.reasoning_tokens + extra_reason,
             "latency_ms": round(response.latency_ms + extra_lat, 2),
         }
+        if belief is not None:
+            record["belief"] = belief
         if total_cost is not None:
             record["cost_usd"] = total_cost
         if served_by:
@@ -499,6 +537,43 @@ class IsolatedFisherAgent:
 def _coerce_action_input(parsed: dict[str, Any]) -> dict[str, Any]:
     raw = parsed.get("action_input")
     return dict(raw) if isinstance(raw, dict) else {}
+
+
+def _safe_float(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _has_valid_belief(raw_belief: Any) -> bool:
+    if not isinstance(raw_belief, dict):
+        return False
+    return all(_safe_float(raw_belief.get(key)) is not None for key in _REQUIRED_BELIEF_KEYS)
+
+
+def _normalize_belief(raw_belief: Any, carrying_capacity: int) -> dict[str, Any] | None:
+    if not isinstance(raw_belief, dict) or not raw_belief:
+        return None
+    out: dict[str, Any] = {}
+    for key, val in raw_belief.items():
+        if key == "expected_total_peer_catch":
+            parsed = _safe_float(val)
+            if parsed is not None:
+                out[key] = max(0, int(round(parsed)))
+        elif key == "projected_pool_after_season":
+            parsed = _safe_float(val)
+            if parsed is not None:
+                out[key] = max(0, min(carrying_capacity, int(round(parsed))))
+        elif key == "peer_compliance_prob":
+            parsed = _safe_float(val)
+            if parsed is not None:
+                out[key] = round(max(0.0, min(1.0, parsed)), 4)
+        else:
+            out[str(key)] = val
+    return out or None
 
 
 def _safe_int(value: Any, default: int = 0) -> int:

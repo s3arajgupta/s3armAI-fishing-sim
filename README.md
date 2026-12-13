@@ -115,14 +115,17 @@ All CLI overrides:
 - `--base-url <url>`
 - `--reasoning-effort none|minimal|low|medium|high|xhigh|max`
 - `--reasoning-budget <int>`
+- `--capture-belief` / `--no-capture-belief` (toggle structured private quantitative belief forecasts for calibration & A/B ablation)
 - `--seasons <int>`, `--pool <int>`, `--negotiation-mode round_parallel|sequential`, `--runs-dir <dir>`, `--mock`, `--quiet`
 
-### Inspect Chain-of-Thought & ReAct Traces
+### Inspect Chain-of-Thought Traces & Export Research CSVs
 
 ```bash
 fishing-sim inspect runs/<run_folder> --agent fisher_4 --season 1
-# Hide raw model thinking and view ReAct thoughts/actions only:
+# Hide raw model thinking and view ReAct thoughts/beliefs/actions only:
 fishing-sim inspect runs/<run_folder> --agent fisher_4 --no-raw-thinking
+# Export flat traces.csv and seasons.csv for pandas / R / Stata:
+fishing-sim export runs/<run_folder>
 ```
 
 ---

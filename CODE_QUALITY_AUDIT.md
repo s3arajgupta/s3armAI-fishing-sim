@@ -39,11 +39,11 @@ Right now, reusable infrastructure (`a2a/`, `llm/`, `comms/`, `logging/`) lives 
   - `BaseReActAgent` parameterized by `PromptBuilder`, `ActionValidator`, `ToolRegistry` (dict of name -> local tool callable), and private `AgentMemory`—so `IsolatedFisherAgent`, `PrisonersDilemmaAgent`, `ChickenAgent`, `VolunteersDilemmaAgent`, and `GPGProvisionAgent` become thin ~60-line game plugins.
   - `GenericAuditLogger` writing game-agnostic `rounds.jsonl`, `traces.jsonl`, `a2a_wire.jsonl`, and letting each game supply a `render_report_section()` hook.
 
-### Priority 2 — Paper-Grade Provenance & Structured Belief Instrumentation
-Directly supports formal experimental validity (e.g., Prof. Araral's GPG programme and published multi-agent game studies):
-- **Provenance fields in `config_snapshot.json`:** Record `package_version`, `git_commit_sha`, `git_dirty`, and SHA-256 hashes of rendered system prompts per agent so every experiment table in a paper can be traced to exact code + prompts.
-- **Structured `belief` JSON field:** Extend the ReAct output contract from `{"thought", "action", "action_input"}` to optionally require `"belief": {...}` (machine-readable estimates of peer cooperation or resource trajectory), enabling causal faithfulness / counterfactual belief-intervention tests.
-- **Automated CSV/Parquet Export:** Ship a flat-table exporter (`traces.csv`, `rounds.csv`) so statistical scripts in pandas / R / Stata never write ad-hoc JSONL parsers. *(A ready-to-use exporter is included in `.agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py`.)*
+### Priority 2 — Paper-Grade Provenance & Structured Belief Instrumentation *(Implemented)*
+Implemented across `audit.py`, `workflow_loader.py`, `prompts.py`, `fisher.py`, `runner.py`, `cli.py`, and `tests/test_provenance_and_beliefs.py`:
+- **Provenance fields in `config_snapshot.json`:** Records `package_version`, `git_commit`, `git_dirty`, and SHA-256 hashes of rendered system prompts per agent (`prompt_sha256_by_agent`).
+- **Toggleable structured `belief` JSON field (`capture_belief` / `--capture-belief` / `--no-capture-belief`):** Captures neutral private forecasts (`expected_total_peer_catch`, `projected_pool_after_season`, `peer_compliance_prob`), logs them strictly in per-agent traces (zero A2A wire leakage), and computes a `## Belief Calibration Summary` table in `report.md`.
+- **Built-in CSV Export (`fishing-sim export <run_dir>`):** Exports `traces.csv` (including unpacked belief columns alongside realized `actual_peer_catch` and `actual_pool_end`) and `seasons.csv`.
 
 ### Priority 3 — Scale & Cost Governance for Multi-Run Sweeps (100–360+ Runs)
 - **Token-bucket RPM & TPM limiter:** Upgrade `_endpoint_semaphores` (which currently only caps concurrent in-flight requests) with an async RPM/TPM rate limiter when scaling to 10+ agents or parallel scenario sweeps.

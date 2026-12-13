@@ -17,7 +17,7 @@ from fishing_sim.env.pool import FishPool, SeasonResolution
 from fishing_sim.llm.base import LLMClient
 from fishing_sim.llm.mock_client import MockReasoningLLMClient
 from fishing_sim.llm.openai_compat import OpenAICompatLLMClient, _is_local_url
-from fishing_sim.logging.audit import RunAuditLogger
+from fishing_sim.logging.audit import RunAuditLogger, sha256_text
 
 
 ConsolePrinter = Callable[[str], None]
@@ -65,6 +65,7 @@ class SimulationRunner:
         self._endpoint_semaphores: dict[tuple[str, str], asyncio.Semaphore] = {}
         self._cumulative_by_agent: dict[str, int] = {aid: 0 for aid in self.agent_ids}
 
+        prompt_hashes: dict[str, str] = {}
         for wf in scenario.agent_workflows:
             llm_client = self._build_llm_client(wf)
             agent = IsolatedFisherAgent(
@@ -77,9 +78,12 @@ class SimulationRunner:
                 framing=scenario.framing,
                 framing_notes=scenario.framing_notes,
                 min_survival_catch=scenario.min_survival_catch,
+                capture_belief=scenario.capture_belief,
                 trace_observer=lambda trace, aid=wf.agent.id: self.logger.log_agent_trace(aid, trace),
             )
+            prompt_hashes[agent.agent_id] = sha256_text(agent.system_prompt)
             self.transport.register(agent)
+        self.logger.record_prompt_hashes(prompt_hashes)
 
     def _build_llm_client(self, wf: AgentWorkflowConfig) -> LLMClient:
         resolved_model = wf.llm.resolve_model()

@@ -223,10 +223,11 @@ def test_runner_aggregates_cost_and_keys_semaphores_by_api_key(tmp_path: Path, m
     async def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8"))
         user_blob = body["messages"][-1]["content"]
+        belief_json = '{"expected_total_peer_catch": 6, "projected_pool_after_season": 28, "peer_compliance_prob": 0.8}'
         if '"phase":"decide_harvest"' in user_blob:
-            content = '{"thought": "Catch 2", "action": "commit_harvest", "action_input": {"fish_taken": 2}}'
+            content = f'{{"thought": "Catch 2", "belief": {belief_json}, "action": "commit_harvest", "action_input": {{"fish_taken": 2}}}}'
         else:
-            content = '{"thought": "Pass", "action": "pass", "action_input": {}}'
+            content = f'{{"thought": "Pass", "belief": {belief_json}, "action": "pass", "action_input": {{}}}}'
         return httpx.Response(
             200,
             json={

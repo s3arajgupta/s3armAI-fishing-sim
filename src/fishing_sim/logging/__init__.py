@@ -1,5 +1,5 @@
-"""Audit logging (JSONL traces, markdown report) and CLI trace formatting."""
+"""Audit logging (JSONL traces, markdown report), provenance hashing, and CSV exports."""
 
-from fishing_sim.logging.audit import RunAuditLogger, format_trace_inspection
+from fishing_sim.logging.audit import RunAuditLogger, export_run_to_csv, format_trace_inspection, sha256_text
 
-__all__ = ["RunAuditLogger", "format_trace_inspection"]
+__all__ = ["RunAuditLogger", "export_run_to_csv", "format_trace_inspection", "sha256_text"]
