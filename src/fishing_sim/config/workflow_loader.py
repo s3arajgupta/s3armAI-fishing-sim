@@ -66,7 +66,7 @@ _PROVIDER_PRESETS: dict[str, ProviderPreset] = {
         default_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
         default_api_key_env="GEMINI_API_KEY",
         fallback_api_key_envs=("GEMINI_API_KEY", "GOOGLE_API_KEY"),
-        default_model="gemini-2.5-flash",
+        default_model="gemini-3.5-flash-lite",
         default_reasoning_dialect="gemini",
         require_api_key_on_default_host=True,
         default_reasoning_budget=None,
@@ -398,10 +398,14 @@ def _merge_llm_raw(base_raw: dict[str, Any], override: dict[str, Any] | None) ->
             merged.pop("reasoning_dialect", None)
         if "reasoning_budget" not in clean_override:
             merged.pop("reasoning_budget", None)
+        if "negotiation_reasoning_budget" not in clean_override:
+            merged.pop("negotiation_reasoning_budget", None)
 
     if "reasoning_effort" in clean_override and clean_override["reasoning_effort"] is not None:
         if "reasoning_budget" not in clean_override:
             merged.pop("reasoning_budget", None)
+        if "negotiation_reasoning_budget" not in clean_override:
+            merged.pop("negotiation_reasoning_budget", None)
     if "reasoning_budget" in clean_override and clean_override["reasoning_budget"] is not None:
         if "reasoning_effort" not in clean_override:
             merged.pop("reasoning_effort", None)

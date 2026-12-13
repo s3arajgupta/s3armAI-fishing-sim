@@ -193,7 +193,7 @@ JSON-RPC 2.0 dataclasses (`AgentSkill`, `AgentCard`, `A2AMessage`, `A2ATaskReque
 
 | Scenario File | Provider / Mode | Seasons | Instrumentation | Purpose |
 | :--- | :--- | ---: | :--- | :--- |
-| [`sustainable_google_ai_studio.yaml`](configs/scenarios/sustainable_google_ai_studio.yaml) | Google AI Studio (`gemini-2.5-flash`) | 6 | `belief` + `subjective_memory` + `compact` wire + `rpm=15` + `pause_on_truncation` | Fast Gemini sweeps with rate-limit pacing |
+| [`sustainable_google_ai_studio.yaml`](configs/scenarios/sustainable_google_ai_studio.yaml) | Google AI Studio (`gemini-3.5-flash-lite`, `medium` effort) | 6 | `belief` + `subjective_memory` + `compact` wire + `rpm=15` + `pause_on_truncation` | Fast Gemini sweeps with rate-limit pacing |
 | [`sustainable_openrouter.yaml`](configs/scenarios/sustainable_openrouter.yaml) | OpenRouter (`deepseek-r1-0528`) | 10 | `belief` + `subjective_memory` + `compact` wire | Extended-horizon reasoning baseline |
 | [`heterogeneous_openrouter.yaml`](configs/scenarios/heterogeneous_openrouter.yaml) | OpenRouter (`llm_overrides`) | 10 | `belief` + `subjective_memory` + `compact` wire | Mixes DeepSeek-R1, Claude Sonnet 4, Gemini 2.5 Pro, o4-mini |
 | [`sustainable_brev_vllm.yaml`](configs/scenarios/sustainable_brev_vllm.yaml) | Brev `vllm` (`llm_overrides`) | 10 | `belief` + `subjective_memory` + `compact` wire | Self-hosted Qwen3 / vLLM / SGLang via `BREV_LLM_*` |

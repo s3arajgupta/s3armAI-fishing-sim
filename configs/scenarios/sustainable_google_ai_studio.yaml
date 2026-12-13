@@ -30,11 +30,10 @@ persona_overrides:
 llm_overrides:
   default:
     provider: google_ai_studio
-    model: "gemini-2.5-flash"
+    model: "gemini-3.5-flash-lite"
     api_key_env: "GEMINI_API_KEY"
     enable_thinking: true
-    reasoning_budget: 4096
-    negotiation_reasoning_budget: 1024
+    reasoning_effort: "medium"
     max_tokens: 16384
     temperature: 0.7
     top_p: 0.95

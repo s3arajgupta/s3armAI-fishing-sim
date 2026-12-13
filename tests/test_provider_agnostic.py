@@ -331,10 +331,26 @@ def test_google_ai_studio_thinking_config_thought_tags_and_deep_merge(monkeypatc
     assert resp.raw_thinking == "Checking logistic growth curve for K=32."
     assert resp.parsed_json == {"thought": "Take 3 fish", "action": "commit_harvest", "action_input": {"fish_taken": 3}}
 
-    # Scenario file loads cleanly for google_ai_studio.
+    # Scenario file loads cleanly for google_ai_studio (Gemini 3.5+ reasoning_effort mode).
     sc = load_scenario("configs/scenarios/sustainable_google_ai_studio.yaml")
     assert all(wf.llm.provider == "google_ai_studio" for wf in sc.agent_workflows)
+    assert all(wf.llm.model == "gemini-3.5-flash-lite" for wf in sc.agent_workflows)
+    assert all(wf.llm.reasoning_effort == "medium" for wf in sc.agent_workflows)
+    assert all(wf.llm.reasoning_budget is None for wf in sc.agent_workflows)
+    assert all(wf.llm.negotiation_reasoning_budget is None for wf in sc.agent_workflows)
     assert all(wf.llm.resolve_reasoning_dialect() == "gemini" for wf in sc.agent_workflows)
+
+    effort_client = OpenAICompatLLMClient(sc.agent_workflows[0].llm)
+    primary_payload = effort_client.build_payload([LLMMessage(role="user", content="decide")])
+    repair_payload = effort_client.build_payload(
+        [LLMMessage(role="user", content="repair")],
+        enable_thinking_override=False,
+    )
+    asyncio.run(effort_client.close())
+    assert primary_payload["reasoning_effort"] == "medium"
+    assert primary_payload["google"] == {"thinking_config": {"include_thoughts": True}}
+    assert repair_payload["reasoning_effort"] == "low"
+    assert repair_payload["google"] == {"thinking_config": {"include_thoughts": False}}
 
 
 def test_split_think_tags_handles_unclosed_truncated_blocks() -> None:

@@ -115,7 +115,7 @@ You can always inspect live options from the terminal via `fishing-sim --help` o
 | `--negotiation-mode` | `round_parallel` \| `sequential` | `round_parallel` fires all agents concurrently per negotiation round (faster, no within-round turn-order bias); `sequential` runs one speaker at a time with rotating starter. |
 | `--runs-dir <dir>` | `runs` | Parent folder where timestamped run directories are saved. |
 | `--provider <name>` | `google_ai_studio` \| `openrouter` \| `nvidia_nim` \| `openai` \| `vllm` \| `openai_compatible` \| `mock` | Overrides LLM provider across all agents and resets stale provider-specific defaults (`base_url`, `api_key_env`, `model`). |
-| `--model <id>` | Provider model ID | Overrides model ID across all agents (e.g., `gemini-2.5-flash`, `deepseek/deepseek-r1-0528`). |
+| `--model <id>` | Provider model ID | Overrides model ID across all agents (e.g., `gemini-3.5-flash-lite`, `gemini-3.8-flash`, `deepseek/deepseek-r1-0528`). |
 | `--base-url <url>` | Endpoint URL | Overrides base URL across all agents (useful for ephemeral Brev GPU URLs). |
 | `--reasoning-budget <int>` | Token count | Sets thinking token budget for `nim`, `openrouter`, and `google_ai_studio` (`gemini`). Must be `< max_tokens`. |
 | `--reasoning-effort` | `none` \| `minimal` \| `low` \| `medium` \| `high` \| `xhigh` \| `max` | Sets effort-based thinking level (OpenRouter, OpenAI, Google AI Studio). Do not combine with `--reasoning-budget` on OpenRouter/Gemini. |
@@ -166,7 +166,8 @@ fishing-sim run --resume runs/<run_folder> \
 fishing-sim sweep \
   --scenario configs/scenarios/sustainable_google_ai_studio.yaml \
   --scenario configs/scenarios/overexploit_nim.yaml \
-  --provider google_ai_studio --model gemini-2.5-flash --rpm-limit 15 --tpm-limit 250000 \
+  --provider google_ai_studio --model gemini-3.5-flash-lite --reasoning-effort medium \
+  --rpm-limit 15 --tpm-limit 250000 \
   --capture-belief --subjective-memory --wire-log-mode compact \
   --seeds 101 102 103 104 --seasons 8 --max-parallel 2 --sweep-dir runs/gemini_study_1
 
