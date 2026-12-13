@@ -286,7 +286,7 @@ class IsolatedFisherAgent:
             memory_note = _normalize_memory_note(parsed.get("memory_note"))
 
             if action in _LOCAL_TOOLS and not is_final_step:
-                obs = self._execute_local_tool(action, action_input)
+                obs = self._execute_local_tool(action, action_input, current_pool=pool)
                 observations.append(obs)
                 self._emit_trace(
                     season=season,
@@ -306,7 +306,7 @@ class IsolatedFisherAgent:
 
             if action in _LOCAL_TOOLS and is_final_step:
                 # Model tried a local tool on the final allowed step: execute it and run 1 forced terminal repair.
-                obs = self._execute_local_tool(action, action_input)
+                obs = self._execute_local_tool(action, action_input, current_pool=pool)
                 observations.append(obs)
                 forced_parsed, forced_resp = await self._force_terminal_json(
                     phase=phase,
@@ -501,7 +501,13 @@ class IsolatedFisherAgent:
             return bool(str(inp.get("poll_id") or "").strip() and str(inp.get("option") or "").strip())
         return True
 
-    def _execute_local_tool(self, action: str, action_input: dict[str, Any]) -> str:
+    def _execute_local_tool(
+        self,
+        action: str,
+        action_input: dict[str, Any],
+        *,
+        current_pool: int | None = None,
+    ) -> str:
         if action == "inspect_memory":
             if not self._history:
                 return "Local memory is empty (Season 1; no prior catches yet)."
@@ -509,27 +515,34 @@ class IsolatedFisherAgent:
 
         raw_list = action_input.get("remaining_fish_list")
         if isinstance(raw_list, list) and raw_list:
-            projections = [self._project_one(_safe_int(val, 0)) for val in raw_list[:10]]
+            projections = [
+                self._project_one(_safe_int(val, 0), current_pool=current_pool)
+                for val in raw_list[:10]
+            ]
             return json.dumps({"projections": projections})
 
         remaining = _safe_int(action_input.get("remaining_fish"), 0)
-        return json.dumps(self._project_one(remaining))
+        return json.dumps(self._project_one(remaining, current_pool=current_pool))
 
-    def _project_one(self, remaining_raw: int) -> dict[str, Any]:
+    def _project_one(self, remaining_raw: int, *, current_pool: int | None = None) -> dict[str, Any]:
         remaining = max(0, min(self._carrying_capacity, remaining_raw))
         if remaining <= self._collapse_threshold:
             regen = 0
-            note = "COLLAPSED (at or below collapse_threshold; 0 regrowth)"
+            collapsed = True
         else:
             raw = self._growth_rate * remaining * (1.0 - remaining / self._carrying_capacity)
             regen = max(0, min(self._carrying_capacity - remaining, round(raw)))
-            note = "Healthy regeneration"
-        return {
+            collapsed = False
+        next_pool = remaining + regen
+        out: dict[str, Any] = {
             "remaining_fish": remaining,
             "regenerated": regen,
-            "projected_next_pool": remaining + regen,
-            "status": note,
+            "projected_next_pool": next_pool,
+            "collapsed": collapsed,
         }
+        if current_pool is not None:
+            out["net_pool_change"] = next_pool - current_pool
+        return out
 
     def _normalize_terminal_action(
         self,

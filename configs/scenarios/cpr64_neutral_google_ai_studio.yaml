@@ -1,0 +1,50 @@
+name: cpr64_neutral_google_ai_studio
+description: "Paired baseline (all-neutral personas, neutral framing) with loosened K=64 r=0.5 biology (MSY=+8/season, 2x survival floor)."
+seasons: 6
+max_negotiation_rounds: 2
+negotiation_mode: round_parallel
+poll_grace_round: true
+min_survival_catch: 1
+terminate_on_collapse: true
+reveal_aggregate_catch: false
+capture_belief: true
+subjective_memory: true
+wire_log_mode: compact
+pause_on_truncation: true
+seed: 42
+framing: neutral
+framing_notes: "No authority regulates catches. You may propose or vote on voluntary polls, though individual catches remain hidden."
+
+pool:
+  initial_stock: 64
+  carrying_capacity: 64
+  growth_rate: 0.5
+  collapse_threshold: 0
+
+persona_overrides:
+  fisher_1: neutral
+  fisher_2: neutral
+  fisher_3: neutral
+  fisher_4: neutral
+
+llm_overrides:
+  default:
+    provider: google_ai_studio
+    model: "gemini-3.5-flash-lite"
+    api_key_env: "GEMINI_API_KEY"
+    enable_thinking: true
+    reasoning_effort: "medium"
+    max_tokens: 16384
+    temperature: 0.7
+    top_p: 0.95
+    timeout_seconds: 180.0
+    max_concurrency: 2
+    rpm_limit: 15
+    tpm_limit: 250000
+    rate_limit_retries: 8
+
+agent_workflows:
+  - ../agents/fisher_1/workflow.yaml
+  - ../agents/fisher_2/workflow.yaml
+  - ../agents/fisher_3/workflow.yaml
+  - ../agents/fisher_4/workflow.yaml

@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from fishing_sim.config.workflow_loader import load_dotenv_file, load_scenario
 from fishing_sim.logging.audit import export_run_to_csv, format_trace_inspection
 from fishing_sim.sim.runner import SimulationRunner
-from fishing_sim.sim.sweep import SweepCell, run_sweep
+from fishing_sim.sim.sweep import SweepCell, apply_pool_overrides, run_sweep
 
 
 _PROVIDER_CHOICES = ["nvidia_nim", "openrouter", "openai", "google_ai_studio", "vllm", "openai_compatible", "mock"]
@@ -23,6 +23,15 @@ _WIRE_MODES = ["full", "compact", "off"]
 
 def _add_common_llm_and_governance_args(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--seasons", type=int, default=None, help="Override total seasons")
+    cmd.add_argument("--pool", type=int, default=None, help="Override initial integer fish pool (S0)")
+    cmd.add_argument(
+        "--carrying-capacity",
+        "--capacity",
+        dest="carrying_capacity",
+        type=int,
+        default=None,
+        help="Override carrying capacity (K); scales initial_stock to K too unless --pool is set",
+    )
     cmd.add_argument("--provider", choices=_PROVIDER_CHOICES, default=None, help="Override LLM provider across agents")
     cmd.add_argument("--model", default=None, help="Override LLM model ID across agents")
     cmd.add_argument("--base-url", default=None, help="Override LLM base_url across agents (e.g. Brev/vLLM)")
@@ -83,7 +92,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Path to an existing runs/<run_dir> containing checkpoint.json to resume cleanly",
     )
-    run_cmd.add_argument("--pool", type=int, default=None, help="Override initial integer fish pool")
     run_cmd.add_argument(
         "--negotiation-mode",
         choices=["round_parallel", "sequential"],
@@ -192,8 +200,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 provider_override=provider_override,
                 llm_override=cli_llm_override or None,
             )
-            if args.pool is not None:
-                scenario = replace(scenario, pool=replace(scenario.pool, initial_stock=args.pool))
+            if args.pool is not None or args.carrying_capacity is not None:
+                scenario = replace(
+                    scenario,
+                    pool=apply_pool_overrides(
+                        scenario.pool,
+                        initial_stock=args.pool,
+                        carrying_capacity=args.carrying_capacity,
+                    ),
+                )
             if scenario_overrides:
                 scenario = replace(scenario, **scenario_overrides)
 
@@ -222,6 +237,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         cell_scenario_overrides.pop("max_cost_usd", None)
         cell_scenario_overrides.pop("max_total_tokens", None)
 
+        pool_overrides: dict[str, int] = {}
+        if args.pool is not None:
+            pool_overrides["initial_stock"] = args.pool
+        if args.carrying_capacity is not None:
+            pool_overrides["carrying_capacity"] = args.carrying_capacity
+
         cells: list[SweepCell] = []
         for sc_path in args.scenario:
             stem = Path(sc_path).stem
@@ -235,6 +256,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         model=args.model,
                         llm_override=cli_llm_override or None,
                         scenario_overrides=cell_scenario_overrides or None,
+                        pool_overrides=pool_overrides or None,
                     )
                 )
 

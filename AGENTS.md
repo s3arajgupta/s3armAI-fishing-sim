@@ -42,3 +42,4 @@ Load these modular skills under `.agents/skills/` on demand:
 - `cot-belief-instrumentation` — Add research-grade structured `belief` fields, counterfactual faithfulness interventions, provenance metadata, and CSV trace exports.
 - `provider-adapters-guide` — Configure or extend Google AI Studio (Gemini), OpenRouter, NVIDIA NIM, OpenAI, and NVIDIA Brev GPU (vLLM/SGLang) endpoints.
 - `experiment-sweep-orchestrator` — Scale factorial experiment sweeps (`arms × seeds × models`) concurrently with rate limiting, resumability, and USD budget caps.
+- `supervisor-research-report` — Generate professor-ready Markdown, HTML, and print-ready PDF research briefings with DP optimal benchmarks, inline SVG trajectory/efficiency charts, curated CoT highlights, and token/USD rate breakdowns.

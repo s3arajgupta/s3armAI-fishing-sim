@@ -10,8 +10,26 @@ from pathlib import Path
 from typing import Any
 
 from fishing_sim.config.workflow_loader import load_scenario
+from fishing_sim.env.pool import PoolConfig
 from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
 from fishing_sim.sim.runner import SimulationRunner
+
+
+def apply_pool_overrides(
+    pool: PoolConfig,
+    *,
+    initial_stock: int | None = None,
+    carrying_capacity: int | None = None,
+) -> PoolConfig:
+    """Apply optional CLI initial-stock / carrying-capacity overrides safely."""
+    new_k = pool.carrying_capacity if carrying_capacity is None else carrying_capacity
+    if initial_stock is not None:
+        new_s0 = initial_stock
+    elif carrying_capacity is not None:
+        new_s0 = new_k if pool.initial_stock == pool.carrying_capacity else min(pool.initial_stock, new_k)
+    else:
+        new_s0 = pool.initial_stock
+    return replace(pool, initial_stock=new_s0, carrying_capacity=new_k)
 
 
 @dataclass(frozen=True)
@@ -25,6 +43,7 @@ class SweepCell:
     model: str | None = None
     llm_override: dict[str, Any] | None = None
     scenario_overrides: dict[str, Any] | None = None
+    pool_overrides: dict[str, int] | None = None
 
 
 def _load_manifest_progress(manifest_path: Path) -> tuple[set[str], int, float, bool]:
@@ -116,6 +135,12 @@ async def run_sweep(
             sc_updates: dict[str, Any] = {"seed": cell.seed, "name": cell.cell_id}
             if cell.scenario_overrides:
                 sc_updates.update(cell.scenario_overrides)
+            if cell.pool_overrides:
+                sc_updates["pool"] = apply_pool_overrides(
+                    scenario.pool,
+                    initial_stock=cell.pool_overrides.get("initial_stock"),
+                    carrying_capacity=cell.pool_overrides.get("carrying_capacity"),
+                )
             scenario = replace(scenario, **sc_updates)
 
             try:

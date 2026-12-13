@@ -242,6 +242,8 @@ def test_cli_sweep_resumes_idempotently_and_tracks_sweep_and_agent_budgets(tmp_p
                 "2",
                 "--seasons",
                 "2",
+                "--carrying-capacity",
+                "100",
                 "--sweep-dir",
                 str(sweep_dir),
                 "--max-parallel",
@@ -257,6 +259,14 @@ def test_cli_sweep_resumes_idempotently_and_tracks_sweep_and_agent_budgets(tmp_p
     assert summary_1["status_counts"] == {"completed": 2}
     assert summary_1["total_tokens"] > 0
     assert set(summary_1["per_agent_usage"].keys()) == {"fisher_1", "fisher_2", "fisher_3", "fisher_4"}
+    manifest_rows = [
+        json.loads(line)
+        for line in (sweep_dir / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    snap = json.loads((Path(manifest_rows[0]["run_dir"]) / "config_snapshot.json").read_text(encoding="utf-8"))
+    assert snap["pool"]["carrying_capacity"] == 100
+    assert snap["pool"]["initial_stock"] == 100
 
     # Re-running the same sweep skips already-completed seeds cleanly.
     assert (

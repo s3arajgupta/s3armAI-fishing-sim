@@ -111,7 +111,8 @@ You can always inspect live options from the terminal via `fishing-sim --help` o
 | `--scenario <path>` | YAML path | Scenario file to run (required unless `--resume` is used). |
 | `--resume <run_dir>` | Existing run folder | Resumes cleanly from `<run_dir>/checkpoint.json` (restoring exact pool PRNG, polls, private subjective memory, and cumulative budgets). You can combine `--resume` with higher `--max-cost-usd`, `--max-total-tokens`, `--reasoning-budget`, or `--max-tokens`. |
 | `--seasons <int>` | Scenario YAML | Overrides total seasons (`T`). |
-| `--pool <int>` | Scenario YAML | Overrides initial integer fish stock (`S0`). |
+| `--pool <int>` | Scenario YAML | Overrides initial integer fish stock (`S0`) on `run` or `sweep`. |
+| `--carrying-capacity <int>` (or `--capacity`) | Scenario YAML | Overrides carrying capacity (`K`) on `run` or `sweep` (also scales `S0` to `K` when the scenario starts at full capacity unless `--pool` is set). |
 | `--negotiation-mode` | `round_parallel` \| `sequential` | `round_parallel` fires all agents concurrently per negotiation round (faster, no within-round turn-order bias); `sequential` runs one speaker at a time with rotating starter. |
 | `--runs-dir <dir>` | `runs` | Parent folder where timestamped run directories are saved. |
 | `--provider <name>` | `google_ai_studio` \| `openrouter` \| `nvidia_nim` \| `openai` \| `vllm` \| `openai_compatible` \| `mock` | Overrides LLM provider across all agents and resets stale provider-specific defaults (`base_url`, `api_key_env`, `model`). |

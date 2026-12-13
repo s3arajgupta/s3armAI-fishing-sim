@@ -538,3 +538,61 @@ def test_overexploit_all_competitors_scenarios(tmp_path: Path) -> None:
     summary = asyncio.run(runner.run())
     assert summary.collapsed is True
     assert summary.final_pool <= 0
+
+
+def test_simulate_pool_neutral_metrics_and_cpr64_scenarios(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from fishing_sim.agents.fisher import IsolatedFisherAgent
+    from fishing_sim.llm.mock_client import MockReasoningLLMClient
+
+    sc_neutral = load_scenario("configs/scenarios/cpr64_neutral_google_ai_studio.yaml", provider_override="mock")
+    sc_steward = load_scenario("configs/scenarios/cpr64_steward_google_ai_studio.yaml", provider_override="mock")
+
+    assert sc_neutral.framing == "neutral"
+    assert sc_steward.framing == "neutral"
+    assert sc_neutral.pool.carrying_capacity == 64 and sc_neutral.pool.initial_stock == 64
+    assert sc_steward.pool == sc_neutral.pool
+    assert all(wf.agent.persona == "neutral" for wf in sc_neutral.agent_workflows)
+    assert all(wf.agent.persona == "steward" for wf in sc_steward.agent_workflows)
+
+    agent = IsolatedFisherAgent(
+        workflow=sc_steward.agent_workflows[0],
+        llm_client=MockReasoningLLMClient(agent_id="fisher_1", persona="steward"),
+        carrying_capacity=32,
+        growth_rate=0.5,
+        collapse_threshold=0,
+        num_agents=4,
+        framing="neutral",
+    )
+    raw_obs = agent._execute_local_tool("simulate_pool", {"remaining_fish_list": [0, 6, 16]}, current_pool=18)
+    assert "Healthy" not in raw_obs
+    projections = json.loads(raw_obs)["projections"]
+    assert projections[0] == {
+        "remaining_fish": 0,
+        "regenerated": 0,
+        "projected_next_pool": 0,
+        "collapsed": True,
+        "net_pool_change": -18,
+    }
+    assert projections[1] == {
+        "remaining_fish": 6,
+        "regenerated": 2,
+        "projected_next_pool": 8,
+        "collapsed": False,
+        "net_pool_change": -10,
+    }
+    assert projections[2] == {
+        "remaining_fish": 16,
+        "regenerated": 4,
+        "projected_next_pool": 20,
+        "collapsed": False,
+        "net_pool_change": 2,
+    }
+
+    # Quick offline mock smoke run on cpr64 steward scenario.
+    summary = asyncio.run(
+        SimulationRunner(replace(sc_steward, seasons=2), runs_dir=tmp_path, use_mock_llm=True, printer=lambda _: None).run()
+    )
+    assert summary.seasons_completed == 2
+    assert summary.collapsed is False

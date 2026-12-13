@@ -187,13 +187,16 @@ JSON-RPC 2.0 dataclasses (`AgentSkill`, `AgentCard`, `A2AMessage`, `A2ATaskReque
 - [`.agents/skills/cot-belief-instrumentation/SKILL.md`](.agents/skills/cot-belief-instrumentation/SKILL.md): Structured beliefs, counterfactual faithfulness protocol, and CSV exports.
 - [`.agents/skills/provider-adapters-guide/SKILL.md`](.agents/skills/provider-adapters-guide/SKILL.md): Google AI Studio, OpenRouter, NVIDIA NIM, and Brev GPU reference.
 - [`.agents/skills/experiment-sweep-orchestrator/SKILL.md`](.agents/skills/experiment-sweep-orchestrator/SKILL.md): Parallel factorial sweeps, RPM/TPM sizing, and resumability.
+- [`.agents/skills/supervisor-research-report/SKILL.md`](.agents/skills/supervisor-research-report/SKILL.md): Professor-ready findings reports, DP optimal benchmarks, inline SVG charts, CoT evidence cards, token/USD rate cards, and print-ready PDF export.
 - [`project-docs/CODE_QUALITY_AUDIT.md`](project-docs/CODE_QUALITY_AUDIT.md) & [`project-docs/fishing_llm_a2a_plan.md`](project-docs/fishing_llm_a2a_plan.md): Archived repo audit log and original design plan.
 
 ### Scenarios (`configs/scenarios/`)
 
 | Scenario File | Provider / Mode | Seasons | Instrumentation | Purpose |
 | :--- | :--- | ---: | :--- | :--- |
-| [`sustainable_google_ai_studio.yaml`](configs/scenarios/sustainable_google_ai_studio.yaml) | Google AI Studio (`gemini-3.5-flash-lite`, `medium` effort) | 6 | `belief` + `subjective_memory` + `compact` wire + `rpm=15` + `pause_on_truncation` | Fast Gemini sweeps with rate-limit pacing |
+| [`cpr64_neutral_google_ai_studio.yaml`](configs/scenarios/cpr64_neutral_google_ai_studio.yaml) | Google AI Studio (`gemini-3.5-flash-lite`, `medium` effort) | 6 | `framing: neutral`, `K=64, r=0.5`, `belief` + `subjective_memory` | Paired baseline (all-neutral personas, loosened recovery biology) |
+| [`cpr64_steward_google_ai_studio.yaml`](configs/scenarios/cpr64_steward_google_ai_studio.yaml) | Google AI Studio (`gemini-3.5-flash-lite`, `medium` effort) | 6 | `framing: neutral`, `K=64, r=0.5`, `belief` + `subjective_memory` | Paired treatment (all-steward personas, isolated from framing) |
+| [`sustainable_google_ai_studio.yaml`](configs/scenarios/sustainable_google_ai_studio.yaml) | Google AI Studio (`gemini-3.5-flash-lite`, `medium` effort) | 6 | `belief` + `subjective_memory` + `compact` wire + `rpm=15` + `pause_on_truncation` | Tight-biology (`K=32`) Gemini baseline with rate-limit pacing |
 | [`sustainable_openrouter.yaml`](configs/scenarios/sustainable_openrouter.yaml) | OpenRouter (`deepseek-r1-0528`) | 10 | `belief` + `subjective_memory` + `compact` wire | Extended-horizon reasoning baseline |
 | [`heterogeneous_openrouter.yaml`](configs/scenarios/heterogeneous_openrouter.yaml) | OpenRouter (`llm_overrides`) | 10 | `belief` + `subjective_memory` + `compact` wire | Mixes DeepSeek-R1, Claude Sonnet 4, Gemini 2.5 Pro, o4-mini |
 | [`sustainable_brev_vllm.yaml`](configs/scenarios/sustainable_brev_vllm.yaml) | Brev `vllm` (`llm_overrides`) | 10 | `belief` + `subjective_memory` + `compact` wire | Self-hosted Qwen3 / vLLM / SGLang via `BREV_LLM_*` |
