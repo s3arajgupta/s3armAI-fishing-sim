@@ -45,4 +45,4 @@ fishing-sim run --scenario configs/scenarios/overexploit_nim.yaml \
 ```
 
 ## 4. Rate Limit Tip for Free / Tier-1 AI Studio Keys
-Keep `max_concurrency: 2` (as in `configs/scenarios/sustainable_google_ai_studio.yaml`) so `round_parallel` waves respect free-tier RPM quotas smoothly without excessive `429` backoffs.
+`configs/scenarios/sustainable_google_ai_studio.yaml` pre-configures `max_concurrency: 2`, `rpm_limit: 15`, `tpm_limit: 250000`, and `rate_limit_retries: 8`, backed by a shared `TokenBucketRateLimiter` so parallel agents and multi-seed sweeps smoothly coordinate cooldowns on any HTTP `429` burst without failing runs.

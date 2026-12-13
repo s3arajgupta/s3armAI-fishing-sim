@@ -15,27 +15,39 @@ Use this workflow when scaling from 1 interactive run to full factorial research
 ## References & Blueprints
 
 - [Sweep Architecture & Concurrency Math](./references/sweep_architecture.md) — Why offline `/v1/batches` breaks sequential games, how scenario-level concurrency works safely, and how to compute API quota & USD budgets.
-- [Reference Sweep Runner Blueprint](./examples/sweep_runner_blueprint.py) — Standalone async orchestrator showing `asyncio.Semaphore` worker bounding, resumable JSONL manifest tracking, and hard USD cost stop-loss wrapping `SimulationRunner`.
+- [Reference Sweep Runner Blueprint](./examples/sweep_runner_blueprint.py) — Standalone educational reference showing the underlying pattern now built directly into `src/fishing_sim/sim/sweep.py` (`fishing-sim sweep`).
 
 ## Step-by-Step Sweep Procedure
 
-### 1. Define a Deterministic Factorial Matrix
-Enumerate every experimental cell explicitly before spending API credits:
-- `cell_id = f"{arm}__{model_slug}__seed{seed}"`
-- Never share random seeds casually across arms—assign reproducible seed lists (e.g., `seeds = [101..112]`) so every model runs on identical RNG tie-breaking schedules.
-- Always run a **2-cell `--mock` dry run** first to confirm manifest keys, output paths, and zero exceptions.
+### 1. Define a Deterministic Factorial Matrix & Run Built-In `fishing-sim sweep`
+Use the built-in CLI sweep engine (`src/fishing_sim/sim/sweep.py`) rather than writing ad-hoc loops:
+```bash
+# Always validate with a fast --mock dry run first:
+fishing-sim sweep \
+  --scenario configs/scenarios/sustainable_google_ai_studio.yaml \
+  --seeds 1 2 3 \
+  --sweep-dir runs/gemini_sweep_dry \
+  --max-parallel 2 \
+  --wire-log-mode compact \
+  --mock
+```
+- Pass `--scenario` multiple times to cover multiple experimental arms across identical seed lists.
+- Use `--wire-log-mode compact` (or `off`) on long 20–50 round sweeps to keep `a2a_wire.jsonl` compact without affecting private `agents/*_traces.jsonl`.
 
-### 2. Parallelize Across Runs (Not Offline Batch APIs)
-- Inside each run, keep `round_parallel` simultaneous agent HTTP calls (preserving strict context isolation).
-- Across runs, dispatch `K` independent `SimulationRunner` instances concurrently via `asyncio.gather` + `asyncio.Semaphore(max_parallel_runs)`.
-- Calculate total concurrent HTTP calls as `max_parallel_runs × num_agents` (capped by `max_concurrency`) and stay below ~70% of your provider's RPM/TPM tier limit.
+### 2. Shared Adaptive RPM/TPM Pacing & 429 Recovery
+- All parallel runs in `fishing-sim sweep` automatically share one `TokenBucketRateLimiter` (`src/fishing_sim/llm/rate_limit.py`) per `(base_url, api_key_env)`.
+- Set `rpm_limit`, `tpm_limit`, and `rate_limit_retries` (default `8`) in YAML or via `--rpm-limit` / `--tpm-limit` so HTTP `429` bursts coordinate a shared endpoint cooldown and recover cleanly to `200 OK`.
 
-### 3. Enforce Resumability & Hard Cost Caps
-- Write one completion line per finished `cell_id` into `<sweep_dir>/manifest.jsonl`. On restart after a crash or network outage, load completed `cell_id`s and skip them automatically.
-- Track cumulative `summary.total_cost_usd` after each completed cell; cancel remaining pending tasks cleanly once `cumulative_cost >= max_budget_usd`.
+### 3. Progressive Limits, Season Checkpointing & Human-in-the-Loop Resume
+- **Never clip reasoning tokens mid-turn.** Enforce progressive budgets strictly between seasons/cells using `--max-cost-usd`, `--max-total-tokens`, and `--pause-on-truncation`.
+- Every completed season saves `checkpoint.json` + per-agent/per-season `budget_ledger.jsonl`; sweeps write crash-resumable `manifest.jsonl` + aggregate `sweep_summary.json` (tracking budgets per agent, per season, and across the whole sweep).
+- Re-running the same `fishing-sim sweep` skips already-completed cells idempotently, and any paused single run resumes cleanly with raised budgets:
+  ```bash
+  fishing-sim run --resume runs/<run_dir> --max-total-tokens 500000 --reasoning-budget 8192
+  ```
 
 ### 4. Aggregate All Runs Into One Paper Dataset
-After the sweep completes, run the exporter from `.agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py` across each run directory in `manifest.jsonl` and concatenate into one master analysis table (`master_traces.csv` / `master_outcomes.csv`).
+Run `fishing-sim export <run_dir>` across each completed run directory in `manifest.jsonl` and concatenate the resulting `traces.csv` / `seasons.csv` files into one master analysis table.
 
 ## Validation Checklist
 - [ ] `--mock` dry run completes all planned cells and writes a valid `manifest.jsonl`.
