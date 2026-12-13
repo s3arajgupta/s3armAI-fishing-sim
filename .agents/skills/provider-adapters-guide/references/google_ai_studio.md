@@ -8,14 +8,16 @@ Ideal for fast, low-cost prototyping and small-to-medium game-theory runs (`N = 
 - **API key env:** `GEMINI_API_KEY` (automatically falls back to `GOOGLE_API_KEY`).
 
 ## 2. How Thinking & Thought Summaries Work
-Our `gemini` dialect (`_apply_gemini_reasoning` in `src/fishing_sim/llm/openai_compat.py`) sends:
+Our `gemini` dialect (`_apply_gemini_reasoning` in `src/fishing_sim/llm/openai_compat.py`) sends Google's raw OpenAI-compatible REST payload (`extra_body.google.thinking_config`):
 - **When `reasoning_effort` is set (recommended for Gemini 3.5+ / Gemini 3.8 / Gemini 4 models like `gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`):**
   ```json
   {
-    "reasoning_effort": "medium",
-    "google": {
-      "thinking_config": {
-        "include_thoughts": true
+    "extra_body": {
+      "google": {
+        "thinking_config": {
+          "include_thoughts": true,
+          "thinking_level": "medium"
+        }
       }
     }
   }
@@ -23,10 +25,12 @@ Our `gemini` dialect (`_apply_gemini_reasoning` in `src/fishing_sim/llm/openai_c
 - **When `reasoning_budget` is set (legacy Gemini 2.5 models only — do not pass on Gemini 4):**
   ```json
   {
-    "google": {
-      "thinking_config": {
-        "include_thoughts": true,
-        "thinking_budget": 4096
+    "extra_body": {
+      "google": {
+        "thinking_config": {
+          "include_thoughts": true,
+          "thinking_budget": 4096
+        }
       }
     }
   }

@@ -323,15 +323,21 @@ def test_google_ai_studio_thinking_config_thought_tags_and_deep_merge(monkeypatc
     asyncio.run(http.aclose())
 
     assert captured_headers[0]["authorization"] == "Bearer g-fallback-key"
-    assert captured_payloads[0]["google"] == {
-        "thinking_config": {"include_thoughts": True, "thinking_budget": 4096},
-        "cached_content": "cache_123",
+    assert "google" not in captured_payloads[0]
+    assert captured_payloads[0]["extra_body"] == {
+        "google": {
+            "thinking_config": {"include_thoughts": True, "thinking_budget": 4096},
+            "cached_content": "cache_123",
+        }
     }
-    assert captured_payloads[1]["google"]["thinking_config"] == {"include_thoughts": False, "thinking_budget": 256}
+    assert captured_payloads[1]["extra_body"]["google"]["thinking_config"] == {
+        "include_thoughts": False,
+        "thinking_budget": 256,
+    }
     assert resp.raw_thinking == "Checking logistic growth curve for K=32."
     assert resp.parsed_json == {"thought": "Take 3 fish", "action": "commit_harvest", "action_input": {"fish_taken": 3}}
 
-    # Scenario file loads cleanly for google_ai_studio (Gemini 3.5+ reasoning_effort mode).
+    # Scenario file loads cleanly for google_ai_studio (Gemini 3.5+ reasoning_effort -> thinking_level).
     sc = load_scenario("configs/scenarios/sustainable_google_ai_studio.yaml")
     assert all(wf.llm.provider == "google_ai_studio" for wf in sc.agent_workflows)
     assert all(wf.llm.model == "gemini-3.5-flash-lite" for wf in sc.agent_workflows)
@@ -347,10 +353,14 @@ def test_google_ai_studio_thinking_config_thought_tags_and_deep_merge(monkeypatc
         enable_thinking_override=False,
     )
     asyncio.run(effort_client.close())
-    assert primary_payload["reasoning_effort"] == "medium"
-    assert primary_payload["google"] == {"thinking_config": {"include_thoughts": True}}
-    assert repair_payload["reasoning_effort"] == "low"
-    assert repair_payload["google"] == {"thinking_config": {"include_thoughts": False}}
+    assert "google" not in primary_payload
+    assert "reasoning_effort" not in primary_payload
+    assert primary_payload["extra_body"] == {
+        "google": {"thinking_config": {"include_thoughts": True, "thinking_level": "medium"}}
+    }
+    assert repair_payload["extra_body"] == {
+        "google": {"thinking_config": {"include_thoughts": False, "thinking_level": "low"}}
+    }
 
 
 def test_split_think_tags_handles_unclosed_truncated_blocks() -> None:

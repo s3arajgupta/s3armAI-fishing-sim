@@ -67,6 +67,12 @@ def extract_reasoning_text(message: dict[str, Any]) -> str | None:
     _add(message.get("reasoning_content"))
     _add(message.get("reasoning"))
 
+    extra_content = message.get("extra_content")
+    if isinstance(extra_content, dict):
+        google_extra = extra_content.get("google")
+        if isinstance(google_extra, dict) and isinstance(google_extra.get("thought"), str):
+            _add(google_extra.get("thought"))
+
     details = message.get("reasoning_details")
     if isinstance(details, list):
         for item in details:

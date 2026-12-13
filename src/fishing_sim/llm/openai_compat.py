@@ -133,7 +133,7 @@ def _apply_gemini_reasoning(
     reasoning_budget_override: int | None,
     max_tokens: int,
 ) -> None:
-    """Apply Google AI Studio OpenAI-compatible thinking_config & reasoning_effort controls."""
+    """Apply Google AI Studio OpenAI-compatible extra_body.google.thinking_config controls."""
     thinking_cfg: dict[str, Any] = {"include_thoughts": bool(use_thinking)}
     if use_thinking:
         if reasoning_budget_override is not None:
@@ -141,15 +141,15 @@ def _apply_gemini_reasoning(
         elif cfg.reasoning_budget is not None:
             thinking_cfg["thinking_budget"] = _clamp_reasoning_budget(cfg.reasoning_budget, max_tokens)
         elif cfg.reasoning_effort is not None:
-            payload["reasoning_effort"] = cfg.reasoning_effort
+            thinking_cfg["thinking_level"] = cfg.reasoning_effort
     else:
         # Use safe non-zero floor on repair/disabled calls because Gemini 2.5 Pro and 3/4 forbid 0/none on some tiers.
         if cfg.reasoning_effort is not None:
-            payload["reasoning_effort"] = "low"
+            thinking_cfg["thinking_level"] = "low"
         elif cfg.reasoning_budget is not None or reasoning_budget_override is not None:
             thinking_cfg["thinking_budget"] = min(256, max(128, max_tokens // 8))
 
-    payload["google"] = {"thinking_config": thinking_cfg}
+    payload["extra_body"] = {"google": {"thinking_config": thinking_cfg}}
 
 
 _REASONING_ADAPTERS = {
@@ -220,7 +220,13 @@ class OpenAICompatLLMClient:
             adapter(payload, self.config, use_thinking, reasoning_budget_override, max_tokens)
 
         if self.config.extra_body:
-            _deep_merge_dict(payload, self.config.extra_body)
+            extra = dict(self.config.extra_body)
+            if dialect == "gemini" and isinstance(extra.get("google"), dict):
+                # Google's raw OpenAI-compat REST endpoint expects "google" nested under "extra_body".
+                google_override = extra.pop("google")
+                _deep_merge_dict(payload, {"extra_body": {"google": google_override}})
+            if extra:
+                _deep_merge_dict(payload, extra)
         return payload
 
     async def complete(
