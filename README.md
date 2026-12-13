@@ -98,48 +98,81 @@ fishing-sim run --scenario configs/scenarios/sustainable_brev_vllm.yaml
 
 *(If running an NVIDIA NIM container on Brev instead of vLLM, pass `--provider nvidia_nim --base-url "$BREV_LLM_BASE_URL"`.)*
 
-### Quick CLI Overrides (Switch Provider / Model Without Editing YAML)
+### Complete CLI Command & Options Reference
+
+You can always inspect live options from the terminal via `fishing-sim --help` or `fishing-sim <subcommand> --help` (`run`, `sweep`, `inspect`, `export`), implemented in `src/fishing_sim/cli.py`.
+
+#### 1. `fishing-sim run` — Single Simulation or Checkpoint Resume
+
+| Option | Values / Default | What It Does |
+| :--- | :--- | :--- |
+| `--scenario <path>` | YAML path | Scenario file to run (required unless `--resume` is used). |
+| `--resume <run_dir>` | Existing run folder | Resumes cleanly from `<run_dir>/checkpoint.json` (restoring exact pool PRNG, polls, private subjective memory, and cumulative budgets). You can combine `--resume` with higher `--max-cost-usd`, `--max-total-tokens`, `--reasoning-budget`, or `--max-tokens`. |
+| `--seasons <int>` | Scenario YAML | Overrides total seasons (`T`). |
+| `--pool <int>` | Scenario YAML | Overrides initial integer fish stock (`S0`). |
+| `--negotiation-mode` | `round_parallel` \| `sequential` | `round_parallel` fires all agents concurrently per negotiation round (faster, no within-round turn-order bias); `sequential` runs one speaker at a time with rotating starter. |
+| `--runs-dir <dir>` | `runs` | Parent folder where timestamped run directories are saved. |
+| `--provider <name>` | `google_ai_studio` \| `openrouter` \| `nvidia_nim` \| `openai` \| `vllm` \| `openai_compatible` \| `mock` | Overrides LLM provider across all agents and resets stale provider-specific defaults (`base_url`, `api_key_env`, `model`). |
+| `--model <id>` | Provider model ID | Overrides model ID across all agents (e.g., `gemini-2.5-flash`, `deepseek/deepseek-r1-0528`). |
+| `--base-url <url>` | Endpoint URL | Overrides base URL across all agents (useful for ephemeral Brev GPU URLs). |
+| `--reasoning-budget <int>` | Token count | Sets thinking token budget for `nim`, `openrouter`, and `google_ai_studio` (`gemini`). Must be `< max_tokens`. |
+| `--reasoning-effort` | `none` \| `minimal` \| `low` \| `medium` \| `high` \| `xhigh` \| `max` | Sets effort-based thinking level (OpenRouter, OpenAI, Google AI Studio). Do not combine with `--reasoning-budget` on OpenRouter/Gemini. |
+| `--max-tokens <int>` | `16384` / YAML | Total completion cap (`thinking + visible JSON`). Raise this on `--resume` if a model hits truncation. |
+| `--rpm-limit <float>` | Unset / YAML | Adaptive requests-per-minute token bucket shared per `(base_url, api_key_env)`. |
+| `--tpm-limit <int>` | Unset / YAML | Adaptive tokens-per-minute token bucket (reconciled with actual `usage` after each call). |
+| `--capture-belief` / `--no-capture-belief` | Scenario YAML | Requires private numeric `belief` forecasts (`expected_total_peer_catch`, `projected_pool_after_season`, `peer_compliance_prob`) on terminal turns. Toggle off for A/B observer-effect ablations. |
+| `--subjective-memory` / `--no-subjective-memory` | Scenario YAML | Persists each agent's private evolving `memory_note` and forecast-vs-outcome feedback across seasons so agents revise peer credibility over time. |
+| `--wire-log-mode` | `full` \| `compact` \| `off` | Controls `a2a_wire.jsonl` size: `full` logs full envelopes; `compact` drops repetitive `recent_messages` arrays (recommended for 20–50 round sweeps); `off` skips writing the wire file while keeping deep-copy isolation and the privacy firewall active. |
+| `--max-cost-usd <float>` | Unset | Progressive USD spend ceiling checked **between seasons** (never clips thinking mid-turn). Saves `checkpoint.json` and pauses cleanly for human review. |
+| `--max-total-tokens <int>` | Unset | Progressive cumulative token ceiling checked **between seasons** (works across every provider, even without `usage.cost`). |
+| `--pause-on-truncation` / `--no-pause-on-truncation` | Scenario YAML | Pauses cleanly at season end for human review if any turn hits `finish_reason="length"`, letting you raise `--max-tokens` / `--reasoning-budget` and `--resume`. |
+| `--mock` | Flag | Uses deterministic offline `MockReasoningLLMClient` (zero network/API keys). |
+| `--quiet` | Flag | Prints only a single summary line at completion. |
+
+#### 2. `fishing-sim sweep` — Parallel Resumable Factorial Sweeps
+Accepts all LLM, belief, memory, wire-log, and progressive budget flags above, plus:
+
+| Option | Values / Default | What It Does |
+| :--- | :--- | :--- |
+| `--scenario <path>` | Repeatable | Scenario YAML(s) to include in the factorial grid (pass multiple times to sweep several arms). |
+| `--seeds <int ...>` | `1 2 3` | Space-separated list of PRNG seeds per scenario. |
+| `--sweep-dir <dir>` | `runs/sweep` | Output root storing `manifest.jsonl`, `sweep_summary.json`, and per-cell `runs/`. Re-running against the same `--sweep-dir` skips completed cells idempotently. |
+| `--max-parallel <int>` | `2` | Maximum simulations executing concurrently (all sharing one adaptive RPM/TPM rate limiter per endpoint key). |
+
+#### 3. `fishing-sim inspect` & `fishing-sim export` — Post-Run Inspection & CSV Datasets
+
+| Command & Options | What It Does |
+| :--- | :--- |
+| `fishing-sim inspect <run_dir> [--agent <id>] [--season <int>] [--no-raw-thinking]` | Pretty-prints private `RAW_THINKING`, `THOUGHT`, `BELIEF`, `MEMORY_NOTE`, `ACTION`, and tool `OBSERVATION` records from `agents/*_traces.jsonl`. |
+| `fishing-sim export <run_dir> [--out-dir <dir>]` | Flattens `agents/*_traces.jsonl` and `seasons.jsonl` into analysis-ready `traces.csv` (with unpacked `belief_*`, `memory_note`, `actual_peer_catch`, `actual_pool_end`, tokens, cost, and `git_commit`) and `seasons.csv`. |
+
+### Copy-Paste Experiment Examples
 
 ```bash
-# Run any existing scenario against OpenRouter with a chosen reasoning model:
-fishing-sim run --scenario configs/scenarios/overexploit_nim.yaml \
-  --provider openrouter \
-  --model deepseek/deepseek-r1-0528 \
-  --seasons 10 \
-  --reasoning-budget 16384
-```
+# 1. Free offline dry run verifying beliefs, subjective memory, and budget ledger:
+fishing-sim run --scenario configs/scenarios/sustainable_google_ai_studio.yaml --seasons 3 --mock
 
-All CLI overrides:
-- `--provider nvidia_nim|openrouter|openai|google_ai_studio|vllm|openai_compatible|mock`
-- `--model <model_id>`
-- `--base-url <url>`
-- `--reasoning-effort none|minimal|low|medium|high|xhigh|max`
-- `--reasoning-budget <int>`, `--max-tokens <int>`, `--rpm-limit <float>`, `--tpm-limit <int>`
-- `--capture-belief` / `--no-capture-belief` (toggle structured private quantitative belief forecasts)
-- `--subjective-memory` / `--no-subjective-memory` (persist private evolving `memory_note` hypotheses & forecast-vs-reality history)
-- `--wire-log-mode full|compact|off` (control `a2a_wire.jsonl` verbosity on long 50-round sweeps)
-- `--max-cost-usd <float>`, `--max-total-tokens <int>`, `--pause-on-truncation` (progressive between-season checkpoints for human review; never clips mid-turn CoT)
-- `--resume <run_dir>` (resume cleanly from `<run_dir>/checkpoint.json` with optional raised budgets)
-- `--seasons <int>`, `--pool <int>`, `--negotiation-mode round_parallel|sequential`, `--runs-dir <dir>`, `--mock`, `--quiet`
+# 2. Live Google AI Studio single run with progressive token checkpoint & truncation pause:
+fishing-sim run --scenario configs/scenarios/sustainable_google_ai_studio.yaml \
+  --seasons 10 --max-total-tokens 250000 --pause-on-truncation
 
-### Run Parallel Factorial Sweeps & Resume Checkpoints
+# 3. Resume a paused or interrupted run with upgraded reasoning/token budgets:
+fishing-sim run --resume runs/<run_folder> \
+  --max-total-tokens 600000 --reasoning-budget 8192 --max-tokens 24576
 
-```bash
-# Multi-seed Google AI Studio sweep with shared RPM/TPM pacing and per-agent/sweep budget tracking:
-fishing-sim sweep --scenario configs/scenarios/sustainable_google_ai_studio.yaml \
-  --seeds 1 2 3 4 --sweep-dir runs/gemini_sweep --max-parallel 2
+# 4. Multi-seed Google AI Studio factorial sweep across two scenarios (resumable):
+fishing-sim sweep \
+  --scenario configs/scenarios/sustainable_google_ai_studio.yaml \
+  --scenario configs/scenarios/overexploit_nim.yaml \
+  --provider google_ai_studio --model gemini-2.5-flash --rpm-limit 15 --tpm-limit 250000 \
+  --capture-belief --subjective-memory --wire-log-mode compact \
+  --seeds 101 102 103 104 --seasons 8 --max-parallel 2 --sweep-dir runs/gemini_study_1
 
-# Resume any paused or interrupted run with upgraded token/cost ceilings:
-fishing-sim run --resume runs/<run_folder> --max-total-tokens 500000 --reasoning-budget 8192
-```
+# 5. Switch any scenario to OpenRouter heterogeneous or single reasoning model:
+fishing-sim run --scenario configs/scenarios/heterogeneous_openrouter.yaml --max-cost-usd 5.0
 
-### Inspect Chain-of-Thought Traces & Export Research CSVs
-
-```bash
+# 6. Inspect private reasoning/beliefs/memory notes and export CSVs for pandas/R:
 fishing-sim inspect runs/<run_folder> --agent fisher_4 --season 1
-# Hide raw model thinking and view ReAct thoughts/beliefs/actions only:
-fishing-sim inspect runs/<run_folder> --agent fisher_4 --no-raw-thinking
-# Export flat traces.csv and seasons.csv for pandas / R / Stata:
 fishing-sim export runs/<run_folder>
 ```
 
@@ -206,12 +239,17 @@ Built-in personas (defined in `src/fishing_sim/agents/prompts.py`):
 ## 4. Output Artifacts (`runs/<timestamp>_<scenario>/`)
 
 Every run writes:
-- `report.md` — Summary table (catches, `ALIVE`/`STARVED`, season trajectory, polls, **LLM Usage & Cost** table, sample CoT excerpts).
-- `config_snapshot.json` — Exact physics, scenario, and resolved LLM settings (API keys excluded).
+- `report.md` — Summary table (catches, `ALIVE`/`STARVED`, season trajectory, polls, **LLM Usage & Cost** table with truncations, **Belief Calibration Summary**, sample CoT/belief/memory-note excerpts, and pause/resume banner if paused).
+- `config_snapshot.json` — Exact physics, scenario, resolved LLM settings, and `provenance` (`package_version`, `git_commit`, `git_dirty`, `prompt_sha256_by_agent`) with API keys excluded.
+- `checkpoint.json` — Atomic season-boundary checkpoint enabling lossless `fishing-sim run --resume <run_dir>`.
+- `budget_ledger.jsonl` — Per-season, cumulative, and per-agent token, reasoning-token, truncation, and USD cost accounting.
 - `seasons.jsonl` — Per-season `pool_start`, `requested`, `actual`, `escapement`, `regenerated`, `pool_end`, `rationed`, `collapsed`.
 - `common_comms.jsonl` — Chronological public messages, polls, votes, passes, and starvation events.
-- `a2a_wire.jsonl` — Serialized A2A JSON-RPC request/response envelopes.
-- `agents/<agent_id>_traces.jsonl` — Private ReAct steps, native `raw_thinking`, tool observations, tokens, `cost_usd` / `served_by_provider` (when reported), and latency.
+- `a2a_wire.jsonl` — Serialized A2A JSON-RPC envelopes (`full`, `compact`, or omitted in `off` mode).
+- `agents/<agent_id>_traces.jsonl` — Private ReAct steps, native `raw_thinking`, `thought`, `belief`, `memory_note`, tool observations, budget metadata, tokens, `cost_usd` / `served_by_provider`, and latency.
+- `exports/traces.csv` & `exports/seasons.csv` (after `fishing-sim export <run_dir>`) — Flat CSVs ready for pandas, R, or Stata.
+
+Every `fishing-sim sweep` directory additionally writes `manifest.jsonl` (resumable per-cell ledger) and `sweep_summary.json` (aggregate sweep and per-agent token/cost breakdown).
 
 ---
 
