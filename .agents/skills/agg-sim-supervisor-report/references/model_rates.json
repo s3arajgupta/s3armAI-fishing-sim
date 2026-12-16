@@ -14,6 +14,12 @@
       "thinking_billed_as_output": true,
       "note": "Google AI Studio standard tier; thinking tokens billed at output rate."
     },
+    "gemini-4-hydrogen": {
+      "input_per_1m": 1.50,
+      "output_per_1m": 7.50,
+      "thinking_billed_as_output": true,
+      "note": "Google AI Studio standard tier; thinking tokens billed at output rate."
+    },
     "gemini-2.5-flash": {
       "input_per_1m": 0.30,
       "output_per_1m": 2.50,
