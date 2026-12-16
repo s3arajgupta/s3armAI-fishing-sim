@@ -1,5 +1,5 @@
 ---
-name: supervisor-research-report
+name: fishing-sim-supervisor-report
 description: >-
   Generates clear, professor-ready experimental findings reports and print-ready
   PDFs from multi-agent A2A simulation sweeps and runs, including major
@@ -37,7 +37,7 @@ The script automatically detects and highlights key empirical phenomena (exact D
 Run [generate_supervisor_report.py](./scripts/generate_supervisor_report.py):
 
 ```powershell
-python .agents/skills/supervisor-research-report/scripts/generate_supervisor_report.py `
+python .agents/skills/fishing-sim-supervisor-report/scripts/generate_supervisor_report.py `
   --title "Multi-Agent Commons Briefing: Gemini 3.8 Flash vs. 3.5 Flash-Lite (K=128, T=10)" `
   --subtitle "Controlled 2x2 Comparison of Reasoning Model Scale and Steward vs. Neutral Personas" `
   --sweep runs/cpr128_t10_gemini38_high `

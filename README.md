@@ -279,8 +279,8 @@ To run locally against Ollama (`deepseek-r1:14b` or `qwen3:14b`) without cloud A
 
 ## 6. Further Documentation
 
-- [CODEBASE_GUIDE.md](CODEBASE_GUIDE.md) — Low-level file-by-file architecture walkthrough, formal pool equations, baseline NIM pilot findings, and multi-game extension cookbook.
-- [AGENTS.md](AGENTS.md) — Core A2A isolation, privacy, provider-agnostic, and verification invariants (plus modular skills under `.agents/skills/`).
+- [FISHING_SIM_CODEBASE_GUIDE.md](FISHING_SIM_CODEBASE_GUIDE.md) — Low-level file-by-file architecture walkthrough, formal pool equations, baseline NIM pilot findings, and multi-game extension cookbook.
+- [.agents/rules/fishing-sim-agents.md](.agents/rules/fishing-sim-agents.md) — Core A2A isolation, privacy, provider-agnostic, and verification invariants (plus modular skills under `.agents/skills/`).
 
 ---
 
