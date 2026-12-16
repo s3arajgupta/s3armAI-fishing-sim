@@ -23,6 +23,7 @@ dev = [
 
 [project.scripts]
 fishing-sim = "fishing_sim.cli:main"
+agg-sim = "agg_sim.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
