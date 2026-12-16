@@ -1,8 +1,9 @@
 ---
-description: Core architectural invariants, A2A isolation rules, provider-agnostic LLM guidelines, and research-grade CoT testing standards for multi-agent game simulations.
+trigger: always_on
+description: Core architectural invariants, A2A isolation rules, provider-agnostic LLM guidelines, and research-grade CoT testing standards for the seasonal interactive fishing-sim multi-agent game simulations.
 ---
 
-# Agent Engineering Rules (`AGENTS.md`)
+# Fishing-Sim Agent Engineering Rules (`.agents/rules/fishing-sim-agents.md`)
 
 Follow these invariants whenever modifying `fishing_sim` or scaffolding new A2A multi-agent games (Prisoner's Dilemma, Chicken, Volunteer's Dilemma, Common-Pool Resources, or Global Public Goods) in this workspace.
 
@@ -38,8 +39,8 @@ Follow these invariants whenever modifying `fishing_sim` or scaffolding new A2A 
 
 ## 6. Available Workspace Skills
 Load these modular skills under `.agents/skills/` on demand:
-- `a2a-game-scaffolder` — Build new isolated A2A game-theory environments and agents (Prisoner's Dilemma, Chicken, Volunteer's Dilemma, Global Public Goods).
+- `fishing-sim-game-scaffolder` — Build new isolated seasonal A2A game-theory environments and ReAct agents (Prisoner's Dilemma, Chicken, Volunteer's Dilemma, Global Public Goods).
 - `cot-belief-instrumentation` — Add research-grade structured `belief` fields, counterfactual faithfulness interventions, provenance metadata, and CSV trace exports.
 - `provider-adapters-guide` — Configure or extend Google AI Studio (Gemini), OpenRouter, NVIDIA NIM, OpenAI, and NVIDIA Brev GPU (vLLM/SGLang) endpoints.
 - `experiment-sweep-orchestrator` — Scale factorial experiment sweeps (`arms × seeds × models`) concurrently with rate limiting, resumability, and USD budget caps.
-- `supervisor-research-report` — Generate professor-ready Markdown, HTML, and print-ready PDF research briefings with DP optimal benchmarks, inline SVG trajectory/efficiency charts, curated CoT highlights, and token/USD rate breakdowns.
+- `fishing-sim-supervisor-report` — Generate professor-ready Markdown, HTML, and print-ready PDF research briefings with DP optimal benchmarks, inline SVG trajectory/efficiency charts, curated CoT highlights, and token/USD rate breakdowns.

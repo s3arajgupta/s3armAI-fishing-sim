@@ -182,12 +182,12 @@ JSON-RPC 2.0 dataclasses (`AgentSkill`, `AgentCard`, `A2AMessage`, `A2ATaskReque
 ## 9. Configurations, Skills & Test Suite
 
 ### Workspace Rules & Modular Skills
-- [`AGENTS.md`](AGENTS.md): Always-on repository invariants (A2A isolation, privacy firewall, provider-agnostic boundaries, progressive checkpoints, CI checks).
-- [`.agents/skills/a2a-game-scaffolder/SKILL.md`](.agents/skills/a2a-game-scaffolder/SKILL.md): Templates for Prisoner's Dilemma, Chicken, Volunteer's Dilemma, and Global Public Goods.
+- [`.agents/rules/fishing-sim-agents.md`](.agents/rules/fishing-sim-agents.md): Always-on `fishing-sim` repository invariants (A2A isolation, privacy firewall, provider-agnostic boundaries, progressive checkpoints, CI checks).
+- [`.agents/skills/fishing-sim-game-scaffolder/SKILL.md`](.agents/skills/fishing-sim-game-scaffolder/SKILL.md): Templates for seasonal ReAct games (Prisoner's Dilemma, Chicken, Volunteer's Dilemma, and Global Public Goods).
 - [`.agents/skills/cot-belief-instrumentation/SKILL.md`](.agents/skills/cot-belief-instrumentation/SKILL.md): Structured beliefs, counterfactual faithfulness protocol, and CSV exports.
 - [`.agents/skills/provider-adapters-guide/SKILL.md`](.agents/skills/provider-adapters-guide/SKILL.md): Google AI Studio, OpenRouter, NVIDIA NIM, and Brev GPU reference.
 - [`.agents/skills/experiment-sweep-orchestrator/SKILL.md`](.agents/skills/experiment-sweep-orchestrator/SKILL.md): Parallel factorial sweeps, RPM/TPM sizing, and resumability.
-- [`.agents/skills/supervisor-research-report/SKILL.md`](.agents/skills/supervisor-research-report/SKILL.md): Professor-ready findings reports, DP optimal benchmarks, inline SVG charts, CoT evidence cards, token/USD rate cards, and print-ready PDF export.
+- [`.agents/skills/fishing-sim-supervisor-report/SKILL.md`](.agents/skills/fishing-sim-supervisor-report/SKILL.md): Professor-ready `fishing-sim` findings reports, DP optimal benchmarks, inline SVG charts, CoT evidence cards, token/USD rate cards, and print-ready PDF export.
 - [`project-docs/CODE_QUALITY_AUDIT.md`](project-docs/CODE_QUALITY_AUDIT.md) & [`project-docs/fishing_llm_a2a_plan.md`](project-docs/fishing_llm_a2a_plan.md): Archived repo audit log and original design plan.
 
 ### Scenarios (`configs/scenarios/`)
@@ -229,4 +229,4 @@ Run `ruff check src tests`, `mypy src`, and `pytest -v`:
 - **Change prompts, framings, or personas:** Edit `_FRAMING_TEXT`, `_PERSONA_TEXT`, or `build_system_prompt()` in [`prompts.py`](src/fishing_sim/agents/prompts.py).
 - **Add a new local ReAct tool:** Add its name to `_LOCAL_TOOLS` in [`fisher.py`](src/fishing_sim/agents/fisher.py), handle it in `_execute_local_tool()`, and document it in `build_system_prompt()`.
 - **Add a new LLM provider/dialect:** Add a preset in `_PROVIDER_PRESETS` ([`workflow_loader.py`](src/fishing_sim/config/workflow_loader.py)) and (if needed) a dialect adapter in `_REASONING_ADAPTERS` ([`openai_compat.py`](src/fishing_sim/llm/openai_compat.py)).
-- **Build a second game (Prisoner's Dilemma, Chicken, Volunteer's Dilemma, Global Public Goods):** Follow the **Rule of Three** — keep lower layers as composable library primitives (`a2a/`, `llm/`, `comms/`, `logging/`) rather than introducing a heavy `BaseGameRunner` inheritance hierarchy. Build Game #2 directly alongside `fishing_sim` with its own explicit `env/`, `prompts.py`, `agent.py`, and `runner.py` using [`.agents/skills/a2a-game-scaffolder/SKILL.md`](.agents/skills/a2a-game-scaffolder/SKILL.md), and extract a shared core library only once 2–3 real games confirm the exact common plumbing.
+- **Build a second game (Prisoner's Dilemma, Chicken, Volunteer's Dilemma, Global Public Goods):** Follow the **Rule of Three** — keep lower layers as composable library primitives (`a2a/`, `llm/`, `comms/`, `logging/`) rather than introducing a heavy `BaseGameRunner` inheritance hierarchy. Build Game #2 directly alongside `fishing_sim` with its own explicit `env/`, `prompts.py`, `agent.py`, and `runner.py` using [`.agents/skills/fishing-sim-game-scaffolder/SKILL.md`](.agents/skills/fishing-sim-game-scaffolder/SKILL.md), and extract a shared core library only once 2–3 real games confirm the exact common plumbing.

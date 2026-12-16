@@ -1,5 +1,5 @@
 ---
-name: a2a-game-scaffolder
+name: fishing-sim-game-scaffolder
 description: >-
   Guides scaffolding new isolated A2A multi-agent game-theory environments,
   ReAct agents, deterministic payoff engines, and offline mock test suites
