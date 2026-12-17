@@ -160,6 +160,7 @@ class ConstitutionalScenarioConfig:
     agents: list[ConstitutionalAgentConfig]
     voting_rule: str = "unanimity"
     supermajority_ratio: float = 0.75
+    allow_parameter_disclosure: bool = True
     hidden_worlds: tuple[HiddenFisheryWorld, ...] = field(default_factory=lambda: DEFAULT_HIDDEN_FISHERY_WORLDS)
     hidden_breakthrough_worlds: tuple[HiddenBreakthroughWorld, ...] = ()
     source_path: Path | None = None
@@ -405,6 +406,7 @@ def load_constitutional_scenario(
         agents=agents,
         voting_rule=str(raw.get("voting_rule") or "unanimity").strip().lower(),
         supermajority_ratio=float(raw.get("supermajority_ratio", 0.75)),
+        allow_parameter_disclosure=bool(raw.get("allow_parameter_disclosure", True)),
         hidden_worlds=hidden_fishery,
         hidden_breakthrough_worlds=hidden_breakthrough,
         source_path=resolved,

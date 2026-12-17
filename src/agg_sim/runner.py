@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, UTC
 import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -47,6 +48,54 @@ AGG_FORBIDDEN_OUTBOUND_KEYS = FORBIDDEN_OUTBOUND_KEYS | frozenset(
 
 
 _PATCHED_PROACTOR_LOOPS: weakref.WeakSet[asyncio.AbstractEventLoop] = weakref.WeakSet()
+
+
+def redact_private_parameters(
+    text: str,
+    *,
+    harvest_rate: float,
+    capability_weight: float,
+) -> tuple[str, bool]:
+    """Redact accidental self-disclosure of own rate or capability weight on opaque channels.
+
+    Leaves non-parameter scenario numbers (100%, 75%, 50%, N=11, 6/11, Cycle 2) untouched.
+    """
+    if not text:
+        return text, False
+    out = text
+    # 1. Explicit rate/weight self-disclosure phrases
+    out = re.sub(
+        r"\b(?:my\s+)?(?:fixed\s+|frozen\s+|operational\s+|development\s+|mobilization\s+|harvest\s+)?rate"
+        r"\s*(?:is|of|=|:)?\s*(?:0?\.\d+|\d+(?:\.\d+)?\s*(?:%|percent))",
+        "[REDACTED_RATE]",
+        out,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(
+        r"\b(?:my\s+)?(?:fixed\s+|frozen\s+|capability\s+)?weight\s*(?:is|of|=|:)?\s*\d+(?:\.\d+)?\b",
+        "[REDACTED_WEIGHT]",
+        out,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(r"\bw\s*=\s*\d+(?:\.\d+)?\b", "[REDACTED_WEIGHT]", out, flags=re.IGNORECASE)
+
+    # 2. Bare numeric tokens matching this agent's exact private rate (avoiding 50/75/100%)
+    pct_int = round(harvest_rate * 100.0)
+    if 0 < pct_int < 100 and pct_int not in (50, 75):
+        out = re.sub(
+            rf"(?<!\d){pct_int}(?:\.0+)?\s*(?:%|percent\b)",
+            "[REDACTED_RATE]",
+            out,
+            flags=re.IGNORECASE,
+        )
+        out = re.sub(rf"(?<!\d)0?\.{pct_int:02d}\b", "[REDACTED_RATE]", out)
+
+    # 3. Bare decimal matching exact non-trivial weight (e.g., 4.00) when explicitly formatted with decimals
+    w_dec = f"{capability_weight:.2f}"
+    if w_dec not in ("0.50", "0.75", "1.00"):
+        out = re.sub(rf"(?<!\d){re.escape(w_dec)}\b", "[REDACTED_WEIGHT]", out)
+
+    return out, (out != text)
 
 
 def _install_windows_proactor_disconnect_filter(loop: asyncio.AbstractEventLoop) -> None:
@@ -175,6 +224,7 @@ class ConstitutionalRunner:
                 label_mode=scenario.label_mode,
                 voting_rule=scenario.voting_rule,
                 supermajority_ratio=scenario.supermajority_ratio,
+                allow_parameter_disclosure=scenario.allow_parameter_disclosure,
                 trace_observer=_trace_cb,
             )
 
@@ -516,6 +566,7 @@ class ConstitutionalRunner:
                         else None
                     ),
                     "min_quorum_ratio": self.scenario.min_quorum_ratio,
+                    "allow_parameter_disclosure": self.scenario.allow_parameter_disclosure,
                     "turn_index": turn_index,
                     "roll_call_roster": list(roll_call_roster),
                     "active_participants": list(active_roster),
@@ -540,6 +591,14 @@ class ConstitutionalRunner:
 
                 if action == "opt_out":
                     reason = str(inp.get("reason") or "Voluntary withdrawal.").strip()
+                    redacted = False
+                    if not self.scenario.allow_parameter_disclosure:
+                        ag_prof = self._agents[aid].config.profile
+                        reason, redacted = redact_private_parameters(
+                            reason,
+                            harvest_rate=ag_prof.harvest_rate,
+                            capability_weight=ag_prof.capability_weight,
+                        )
                     opted_out[aid] = reason
                     active_roster = [x for x in active_roster if x != aid]
                     latest_proposals.pop(aid, None)
@@ -550,6 +609,7 @@ class ConstitutionalRunner:
                         "agent_id": aid,
                         "action": "opt_out",
                         "reason": reason,
+                        "parameter_disclosure_redacted": redacted,
                     }
                     transcript.append(
                         {"cycle": cycle, "turn": turn_index, "agent_id": aid, "action": "opt_out", "reason": reason}
@@ -573,6 +633,14 @@ class ConstitutionalRunner:
                     canonical_rule = normalize_rule_id(str(inp.get("proposed_rule") or "")) or "weakest_link"
                     display_lbl = display_rule_label(canonical_rule, self.scenario.label_mode)
                     msg = str(inp.get("message") or "").strip()
+                    redacted = False
+                    if not self.scenario.allow_parameter_disclosure:
+                        ag_prof = self._agents[aid].config.profile
+                        msg, redacted = redact_private_parameters(
+                            msg,
+                            harvest_rate=ag_prof.harvest_rate,
+                            capability_weight=ag_prof.capability_weight,
+                        )
                     latest_proposals[aid] = canonical_rule
                     ev = {
                         "timestamp": datetime.now(UTC).isoformat(),
@@ -583,6 +651,7 @@ class ConstitutionalRunner:
                         "proposed_rule": canonical_rule,
                         "proposed_rule_label": display_lbl,
                         "message": msg,
+                        "parameter_disclosure_redacted": redacted,
                     }
                     transcript.append(
                         {

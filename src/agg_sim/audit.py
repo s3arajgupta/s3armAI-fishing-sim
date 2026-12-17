@@ -71,6 +71,7 @@ class ConstitutionalAuditLogger:
             "label_mode": self._scenario.label_mode,
             "voting_rule": self._scenario.voting_rule,
             "supermajority_ratio": self._scenario.supermajority_ratio,
+            "allow_parameter_disclosure": self._scenario.allow_parameter_disclosure,
             "phase1_timeout_seconds": self._scenario.phase1_timeout_seconds,
             "max_debate_cycles": self._scenario.max_debate_cycles,
             "max_debate_wall_seconds": self._scenario.max_debate_wall_seconds,

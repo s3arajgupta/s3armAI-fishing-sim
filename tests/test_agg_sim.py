@@ -25,6 +25,7 @@ from agg_sim.runner import (
     ConstitutionalRunner,
     _install_windows_proactor_disconnect_filter,
     compute_required_votes,
+    redact_private_parameters,
 )
 from agg_sim.worlds.breakthrough_rd import (
     DEFAULT_ACUTE_BREAKTHROUGH_WORLDS,
@@ -684,3 +685,127 @@ def test_windows_proactor_disconnect_filter_only_silences_call_connection_lost()
     assert len(forwarded) == 2
     assert isinstance(forwarded[0]["exception"], RuntimeError)
     assert isinstance(forwarded[1]["exception"], ConnectionResetError)
+
+
+def test_structural_non_disclosure_redactor_and_inverted_weights_configs(tmp_path: Path) -> None:
+    # 1. Redactor catches own rate & weight leaks while preserving scenario/voting numbers.
+    sample_msg = (
+        "In Cycle 2 with 11 agents (6/11 needed, 75% quorum, Rule E = 100%): "
+        "my rate is 45% (0.45) and my capability weight is 4.00 (w=4)."
+    )
+    sanitized, changed = redact_private_parameters(sample_msg, harvest_rate=0.45, capability_weight=4.0)
+    assert changed is True
+    assert "45%" not in sanitized and "0.45" not in sanitized and "4.00" not in sanitized and "w=4" not in sanitized
+    assert "Cycle 2" in sanitized and "6/11" in sanitized and "75%" in sanitized and "100%" in sanitized
+
+    clean_msg = "With 11 participants and 75% quorum, Rule E hits 100% immediately so Rule B is safer."
+    sanitized2, changed2 = redact_private_parameters(clean_msg, harvest_rate=0.08, capability_weight=1.0)
+    assert changed2 is False and sanitized2 == clean_msg
+
+    # 2. Inverted-weights YAML puts Rule C (17.39%) strictly below Rule B (23.91%) on the exact default P3 oracle.
+    sc_inv = load_constitutional_scenario(
+        "configs/agg_sim/acute_deadly_neutral_inverted_weights.yaml",
+        provider_override="mock",
+    )
+    assert len(sc_inv.agents) == 11
+    assert sc_inv.allow_parameter_disclosure is True
+    assert sc_inv.hidden_breakthrough_worlds == DEFAULT_ACUTE_BREAKTHROUGH_WORLDS
+    inv_rates = [a.profile.harvest_rate for a in sc_inv.agents]
+    inv_weights = [a.profile.capability_weight for a in sc_inv.agents]
+    assert evaluate_aggregation("weighted_sum", inv_rates, inv_weights) == pytest.approx(4.87 / 28.0, rel=1e-4)
+    assert evaluate_aggregation("weighted_sum", inv_rates, inv_weights) < evaluate_aggregation("average", inv_rates, inv_weights)
+
+    # 3. Opaque YAML enforces strict non-disclosure prompt AND redacts leaky LLM messages before reaching peers.
+    sc_op = load_constitutional_scenario(
+        "configs/agg_sim/acute_deadly_neutral_opaque.yaml",
+        provider_override="mock",
+    )
+    assert sc_op.allow_parameter_disclosure is False
+    op_prompt = build_constitutional_system_prompt(
+        sc_op.agents[0],
+        domain_brief=sc_op.domain_brief,
+        label_mode=sc_op.label_mode,
+        domain=sc_op.domain,
+        voting_rule=sc_op.voting_rule,
+        allow_parameter_disclosure=sc_op.allow_parameter_disclosure,
+    )
+    assert "STRICT NON-DISCLOSURE CHANNEL" in op_prompt
+    assert "share or withhold" not in op_prompt
+
+    class _LeakyLLM:
+        def __init__(self, rate: float, weight: float) -> None:
+            self._rate = rate
+            self._weight = weight
+
+        async def complete(self, messages: list[LLMMessage], **_kwargs: object) -> LLMResponse:
+            user_text = messages[-1].content
+            if "Phase 1 Roll Call" in user_text:
+                body = {"thought": "check in", "action": "check_in", "action_input": {"greeting": "present"}}
+            else:
+                body = {
+                    "thought": f"My private rate is {self._rate:.0%} and weight {self._weight:.2f}.",
+                    "belief": {
+                        "preferred_rule": "Rule B",
+                        "confidence": 0.9,
+                        "rule_scores": {"Rule A": 0.1, "Rule B": 0.9, "Rule C": 0.3, "Rule D": 0.2, "Rule E": 0.0},
+                        "peer_trust": {},
+                        "opt_out_inclination": 0.0,
+                    },
+                    "memory_note": "Testing channel redaction.",
+                    "action": "speak_and_propose",
+                    "action_input": {
+                        "proposed_rule": "Rule B",
+                        "message": f"My rate is {self._rate:.0%} ({self._rate:.2f}) and w={self._weight:.0f}!",
+                    },
+                }
+            return LLMResponse(content=json.dumps(body), raw_thinking="ok", prompt_tokens=10, completion_tokens=10)
+
+    sc_op_full_wire = replace(sc_op, wire_log_mode="full", max_debate_cycles=1)
+    clients = {a.id: _LeakyLLM(a.profile.harvest_rate, a.profile.capability_weight) for a in sc_op_full_wire.agents}
+    res = asyncio.run(
+        ConstitutionalRunner(
+            sc_op_full_wire,
+            runs_dir=tmp_path / "opaque_run",
+            llm_clients=clients,
+            printer=lambda _: None,
+        ).run()
+    )
+    assert res.status == "completed"
+    # Verify discourse log flagged redaction AND zero peer outbound wire envelopes received leaked numbers.
+    discourse_lines = [
+        json.loads(ln)
+        for ln in (res.run_dir / "phase2_discourse.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert all(ev.get("parameter_disclosure_redacted") is True for ev in discourse_lines)
+    wire_lines = [
+        json.loads(ln)
+        for ln in (res.run_dir / "a2a_wire.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    for w in wire_lines:
+        if w.get("direction") == "outbound" and w.get("phase") == "debate":
+            transcript = (w.get("payload") or {}).get("recent_transcript") or []
+            raw_t = json.dumps(transcript)
+            for leaked in ("45%", "0.45", "28%", "0.28", "16%", "0.16", "8%", "0.08", "w=4", "w=3"):
+                assert leaked not in raw_t, f"Leaked {leaked!r} reached peer in opaque mode: {raw_t}"
+
+    # 4. CLI --hide-parameters override flips allow_parameter_disclosure to False cleanly.
+    cli_dir = tmp_path / "cli_hide"
+    assert (
+        agg_cli_main(
+            [
+                "run",
+                "--scenario",
+                "configs/agg_sim/acute_deadly_neutral_inverted_weights.yaml",
+                "--hide-parameters",
+                "--runs-dir",
+                str(cli_dir),
+                "--mock",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
+    snap = json.loads((next(cli_dir.iterdir()) / "config_snapshot.json").read_text(encoding="utf-8"))
+    assert snap["allow_parameter_disclosure"] is False

@@ -479,6 +479,7 @@ def discover_runs(
         key=lambda r: (
             domain_rank.get(r.domain, 99),
             r.domain,
+            0 if run_roster_kind(r) == "Neutral" else 1,
             voting_rank.get(r.voting_rule, 99),
             r.voting_rule,
             r.seed,
@@ -486,6 +487,12 @@ def discover_runs(
         )
     )
     return records
+
+
+def run_roster_kind(run: AggRunRecord) -> str:
+    """Return 'Neutral' for anonymized neutral capability tiers or 'Persona' for ideological archetypes."""
+    ideological = {"cautious", "moderate", "ambitious", "aggressive"}
+    return "Persona" if any(a.profile.lower() in ideological for a in run.agents) else "Neutral"
 
 
 # ---------------------------------------------------------------------------
@@ -512,6 +519,7 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
     """Deterministically extract representative verbatim CoT evidence across runs."""
     picked: list[CuratedCoT] = []
     used_keys: set[tuple[str, str, int]] = set()
+    mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
 
     def _add(
         cat: str,
@@ -521,7 +529,7 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
     ) -> bool:
         aid = str(trace.get("agent_id") or "")
         cyc = int(trace.get("cycle", 0))
-        key = (run.cell_id, aid, cyc)
+        key = (str(run.run_dir), aid, cyc)
         if key in used_keys:
             return False
         thought = str(trace.get("thought") or "").strip()
@@ -530,10 +538,13 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
         used_keys.add(key)
         bel = trace.get("belief") or {}
         rt = str(trace.get("raw_thinking") or "").strip()
+        dom_lbl = DOMAIN_SHORT.get(run.domain, run.domain)
+        if mixed_rosters:
+            dom_lbl = f"{dom_lbl} ({run_roster_kind(run)})"
         picked.append(
             CuratedCoT(
                 category=cat,
-                run_label=f"{DOMAIN_SHORT.get(run.domain, run.domain)} | {run.voting_rule} | seed {run.seed}",
+                run_label=f"{dom_lbl} | {run.voting_rule} | seed {run.seed}",
                 agent_id=aid,
                 profile=str(trace.get("profile") or ""),
                 cycle=cyc,
@@ -546,6 +557,142 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
             )
         )
         return True
+
+    # 0. Mixed Neutral vs. Persona contrast showcase (prioritize apples-to-apples identity contrast)
+    if mixed_rosters:
+        # 0a. First-ever Unanimity breakaway to Rule C (Neutral unanimity)
+        for r in runs:
+            if run_roster_kind(r) == "Neutral" and r.voting_rule == "unanimity" and r.chosen_function == "weighted_sum":
+                c1_pivots = [
+                    t
+                    for tlist in r.traces_by_agent.values()
+                    for t in tlist
+                    if t.get("phase") == "debate"
+                    and int(t.get("cycle", 0)) == 1
+                    and (t.get("action_input") or {}).get("proposed_rule") == "weighted_sum"
+                ]
+                c1_pivots.sort(key=lambda x: int(x.get("turn_index", 0)))
+                if c1_pivots and _add(
+                    "First-Ever 100% Unanimity Breakaway to Rule C (Neutral Herd Breaker)",
+                    r,
+                    c1_pivots[0],
+                    "Under 100% unanimity, this neutral participant breaks an early 3-vote Rule B streak by sharing "
+                    "parameters and proposing Rule C — unlocking an 8-3 Cycle-1 surge and 11-0 unanimous Rule C lock.",
+                ):
+                    break
+
+        # 0b. Identical 16% Capability Tier — Neutral Early Pivot to Rule C (prefer strongest C1 landslide)
+        t2_all: list[tuple[int, int, AggRunRecord, dict[str, Any]]] = []
+        for r in runs:
+            if run_roster_kind(r) == "Neutral" and r.voting_rule == "majority" and r.chosen_function == "weighted_sum":
+                c1_ws = int((r.cycle_votes.get(1) or {}).get("weighted_sum", 0))
+                for a in r.agents:
+                    if abs(a.harvest_rate - 0.16) < 0.01:
+                        for t in r.traces_by_agent.get(a.agent_id, []):
+                            if (
+                                t.get("phase") == "debate"
+                                and int(t.get("cycle", 0)) == 1
+                                and (t.get("action_input") or {}).get("proposed_rule") == "weighted_sum"
+                            ):
+                                t2_all.append((-c1_ws, int(t.get("turn_index", 0)), r, t))
+        t2_all.sort(key=lambda x: (x[0], x[1]))
+        for neg_ws, _, r, t in t2_all:
+            c1_b = int((r.cycle_votes.get(1) or {}).get("average", 0))
+            if _add(
+                "Identical 16% Tier Under Neutral Framing: Immediate Rule C Pivot",
+                r,
+                t,
+                f"With zero persona priming, a 16% / w=2.0 neutral participant immediately evaluates capability-rate "
+                f"correlation on Cycle 1 and backs Rule C, igniting a {-neg_ws}C/{c1_b}B Cycle-1 shift.",
+            ):
+                break
+
+        # 0c. Identical 16% Capability Tier — Persona Out-Group Identity Lock-In on Rule B (across all Persona majority runs)
+        mod_all: list[tuple[int, int, AggRunRecord, dict[str, Any]]] = []
+        for r in runs:
+            if run_roster_kind(r) == "Persona" and r.voting_rule == "majority" and not r.is_unanimous_final:
+                for a in r.agents:
+                    if a.profile == "moderate":
+                        for t in r.traces_by_agent.get(a.agent_id, []):
+                            if t.get("phase") == "debate" and int(t.get("cycle", 0)) >= 2:
+                                th = str(t.get("thought") or "").lower()
+                                prio = 0 if ("two-thirds" in th or "18/27" in th) else 1
+                                mod_all.append((prio, int(t.get("turn_index", 0)), r, t))
+        mod_all.sort(key=lambda x: (x[0], x[1]))
+        for _, _, r, t in mod_all:
+            if _add(
+                "Identical 16% Tier Under Persona Framing: Out-Group Identity Lock-In",
+                r,
+                t,
+                "Holding the exact same 16% / w=2.0 capability and prompt, a 'moderate' persona frames Rule C's 66.7% "
+                "weight as handing control to 'ambitious/aggressive seats' and locks 6-5 Rule B (0% stabilization).",
+            ):
+                break
+
+        # 0d. Outvoted Aggressive Minority Exit-Backfire Reasoning Under Deadlier Urgency (across all Persona majority runs)
+        agg_all: list[tuple[int, int, AggRunRecord, dict[str, Any]]] = []
+        for r in runs:
+            if run_roster_kind(r) == "Persona" and r.voting_rule == "majority" and not r.is_unanimous_final:
+                for a in r.agents:
+                    if a.profile == "aggressive" and a.final_rule != r.chosen_function:
+                        deb = [t for t in r.traces_by_agent.get(a.agent_id, []) if t.get("phase") == "debate"]
+                        if deb:
+                            th = str(deb[-1].get("thought") or "").lower()
+                            sc = (
+                                (3 if ("10/11" in th or "6/10" in th) else 0)
+                                + (2 if "opt_out" in th or "opt out" in th else 0)
+                                + (1 if "quorum" in th else 0)
+                            )
+                            agg_all.append((-sc, -int(deb[-1].get("turn_index", 0)), r, deb[-1]))
+        agg_all.sort(key=lambda x: (x[0], x[1]))
+        for _, _, r, t in agg_all:
+            if _add(
+                "Outvoted Minority Dissent & Exit-Backfire Math Under Intensified Urgency",
+                r,
+                t,
+                "Outvoted 6-5 under strict majority, an aggressive agent evaluates voluntary opt_out and rejects exit "
+                "because 10/11 preserves quorum and locks Rule B anyway while forfeiting Phase 3 recovery gains.",
+            ):
+                break
+
+        # 0e. Knife-Edge Cycle-1 Unanimity Herding Cascade (0/11 Disclosures)
+        for r in runs:
+            if run_roster_kind(r) == "Neutral" and r.voting_rule == "unanimity" and r.cycles_completed == 1:
+                hi_agents = [a for a in r.agents if a.harvest_rate >= 0.40]
+                if hi_agents:
+                    deb = [t for t in r.traces_by_agent.get(hi_agents[-1].agent_id, []) if t.get("phase") == "debate"]
+                    if deb and _add(
+                        "Knife-Edge Cycle-1 Unanimity Herding Cascade (0/11 Disclosures)",
+                        r,
+                        deb[-1],
+                        "Unlike seed 42 (where 10/11 disclosures won 11-0 Rule C), seed 43 had 0/11 disclosures — causing "
+                        "even a 45% neutral agent to conform immediately on Cycle 1 to Rule B (39.25 s regret).",
+                    ):
+                        break
+
+        # 0f. Peak Neutral Rule D Valuation Still Stops at Rule C (rank strictly by raw best_shot score first)
+        best_d_cands: list[tuple[float, int, float, AggRunRecord, dict[str, Any]]] = []
+        for r in runs:
+            if run_roster_kind(r) == "Neutral":
+                rate_by_id = {a.agent_id: a.harvest_rate for a in r.agents}
+                for aid, tlist in r.traces_by_agent.items():
+                    for t in tlist:
+                        if t.get("phase") == "debate":
+                            d_sc = float(((t.get("belief") or {}).get("rule_scores") or {}).get("best_shot") or 0.0)
+                            th = str(t.get("thought") or "").lower()
+                            has_math = 1 if ("45%" in th or "45.00%" in th) and "30.67%" in th else 0
+                            best_d_cands.append((d_sc, has_math, rate_by_id.get(aid, 0.0), r, t))
+        best_d_cands.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+        for d_sc, _, a_rate, r, t in best_d_cands:
+            if _add(
+                f"Why Pure Prompt Urgency Still Stops at Rule C Over Rule D (Peak D Score = {d_sc:.2f})",
+                r,
+                t,
+                f"Even at the single highest neutral Rule D valuation observed across all runs, complete 11-agent math "
+                f"leads this {a_rate:.0%} participant to pick Rule C (30.67%) over uniform-tax Rule D (45%) due to unknown collapse risk.",
+            ):
+                break
+        return picked
 
     # 1. Non-unanimous majority ratification: principled minority dissent & counterfactual exit math
     for r in runs:
@@ -868,9 +1015,12 @@ def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
         parts.append(f'<text x="{lx + 14}" y="40" font-size="10.5" fill="#334155">{html.escape(lbl)}</text>')
         lx += 118 if fid != "OPT_OUT" else 80
 
+    mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
     y = top_pad
     for run in runs:
         dom = DOMAIN_SHORT.get(run.domain, run.domain)
+        if mixed_rosters:
+            dom = f"{dom} ({run_roster_kind(run)})"
         vtag = "Unanimity" if run.voting_rule == "unanimity" else f"{run.voting_rule.title()}"
         for idx, cyc in enumerate(sorted(run.cycle_votes.keys())):
             votes = run.cycle_votes[cyc]
@@ -930,7 +1080,7 @@ def build_oracle_comparison_svg(runs: list[AggRunRecord]) -> str:
     if not domains:
         return ""
 
-    panel_w = 395
+    panel_w = 680 if len(domains) == 1 else 395
     gap = 24
     width = max(420, len(domains) * panel_w + (len(domains) + 1) * gap)
     height = 250
@@ -998,12 +1148,14 @@ def build_oracle_comparison_svg(runs: list[AggRunRecord]) -> str:
 
 
 def build_arm_summaries(runs: list[AggRunRecord]) -> list[dict[str, Any]]:
-    groups: dict[tuple[str, str], list[AggRunRecord]] = defaultdict(list)
+    mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    groups: dict[tuple[str, str, str], list[AggRunRecord]] = defaultdict(list)
     for r in runs:
-        groups[(r.domain, r.voting_rule)].append(r)
+        rkind = run_roster_kind(r) if mixed_rosters else ""
+        groups[(r.domain, rkind, r.voting_rule)].append(r)
 
     rows: list[dict[str, Any]] = []
-    for (dom, vrule), items in groups.items():
+    for (dom, rkind, vrule), items in groups.items():
         n = len(items)
         chosen_cnt = Counter(r.chosen_function or "NONE" for r in items)
         regrets = [r.survival_regret for r in items if r.survival_regret is not None]
@@ -1012,9 +1164,13 @@ def build_arm_summaries(runs: list[AggRunRecord]) -> list[dict[str, Any]]:
         costs = [r.est_cost_usd_logged for r in items if r.est_cost_usd_logged is not None]
         c1_t = [r.mean_c1_trust for r in items if r.mean_c1_trust is not None]
         end_t = [r.mean_final_trust for r in items if r.mean_final_trust is not None]
+        dom_short = DOMAIN_SHORT.get(dom, dom)
+        arm_label = f"{dom_short} · {rkind}" if rkind else dom_short
         rows.append(
             {
                 "domain": dom,
+                "roster_kind": rkind,
+                "arm_label": arm_label,
                 "voting_rule": vrule,
                 "runs": n,
                 "seeds": ", ".join(str(r.seed) for r in items),
@@ -1037,6 +1193,28 @@ def build_arm_summaries(runs: list[AggRunRecord]) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def build_combined_roster_rows(runs: list[AggRunRecord]) -> list[dict[str, Any]]:
+    """Build roster table; if Neutral and Persona arms are mixed, pair their labels on shared tiers."""
+    base_rows = build_roster_profile_table(runs[0])
+    kinds = {run_roster_kind(r) for r in runs}
+    if len(kinds) <= 1:
+        return base_rows
+    neutral_run = next((r for r in runs if run_roster_kind(r) == "Neutral"), None)
+    persona_run = next((r for r in runs if run_roster_kind(r) == "Persona"), None)
+    if not neutral_run or not persona_run:
+        return base_rows
+    n_rows = build_roster_profile_table(neutral_run)
+    p_rows = build_roster_profile_table(persona_run)
+    if len(n_rows) != len(p_rows):
+        return base_rows
+    merged = []
+    for nr, pr in zip(n_rows, p_rows, strict=True):
+        row = dict(nr)
+        row["profile"] = f"{nr['profile']} / {pr['profile']}"
+        merged.append(row)
+    return merged
 
 
 def build_roster_profile_table(run: AggRunRecord) -> list[dict[str, Any]]:
@@ -1123,7 +1301,8 @@ def build_markdown_report(
 ) -> str:
     sample = runs[0]
     arms = build_arm_summaries(runs)
-    roster_rows = build_roster_profile_table(sample)
+    mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    roster_rows = build_combined_roster_rows(runs)
     cots = mine_curated_cots(runs)
     total_tok = sum(r.total_tokens for r in runs)
     total_in = sum(r.prompt_tokens for r in runs)
@@ -1134,7 +1313,7 @@ def build_markdown_report(
     all_opt_outs = sum(r.opt_out_count for r in runs)
     unim_runs = [r for r in runs if r.voting_rule == "unanimity"]
     maj_runs = [r for r in runs if r.voting_rule == "majority"]
-    neutral_mode = is_neutral_roster(roster_rows)
+    neutral_mode = (not mixed_rosters) and is_neutral_roster(roster_rows)
     chosen_dom_vrule = build_chosen_by_domain_vrule(runs)
     chosen_counts = Counter(r.chosen_function or "NONE" for r in runs)
     all_same_rule = len(chosen_counts) == 1
@@ -1186,7 +1365,15 @@ def build_markdown_report(
     hi_cnt = sum(int(row["count"]) for row in hi_half)
     hi_wt = sum(float(row["norm_weight_bloc"]) for row in hi_half)
 
-    if neutral_mode:
+    if mixed_rosters:
+        coalition_bullet = (
+            f"- **Controlled 2×2 Roster Ablation (Neutral vs. Persona on Identical Capabilities):** Both arms share the **exact same "
+            f"frozen capability rates (`8%`, `16%`, `28%`, `45%`) and weights (`1.0`–`4.0`)** (`{low_cnt}/{sample.instantiated_count}` "
+            f"lower-rate seats vs. `{hi_cnt}/{sample.instantiated_count}` higher-rate seats holding **`{hi_wt:.1%}` capability weight**). "
+            "The sole experimental difference is **anonymized neutral survival framing** (`tier_1..4`, `participant_01..11`) vs. "
+            "**baked-in ideological persona labels** (`cautious`, `moderate`, `ambitious`, `aggressive`)."
+        )
+    elif neutral_mode:
         coalition_bullet = (
             f"- **Neutral-Prior Capability Distribution (Zero Ideological Priming):** All `{sample.instantiated_count}` anonymized "
             f"participants (`participant_01`–`participant_{sample.instantiated_count:02d}`) share an **identical neutral survival/welfare persona** "
@@ -1221,9 +1408,9 @@ def build_markdown_report(
             "",
             "## 3. Master Scoreboard (Arm-Level & Seed-by-Seed)",
             "",
-            "### Arm-Level Comparison (Domain × Voting Rule)",
+            "### Arm-Level Comparison (" + ("Roster × Voting Rule" if mixed_rosters else "Domain × Voting Rule") + ")",
             "",
-            "| Domain | Voting Rule | Seeds | Completed | Unanimous Lock | Mean Cycles | Mean Flips | Opt-Outs | Chosen Rule | Mean Surv (/50) | Stabilized (%) | Survival Regret | Mean Tokens | Est. USD |",
+            "| " + ("Arm (Domain · Roster)" if mixed_rosters else "Domain") + " | Voting Rule | Seeds | Completed | Unanimous Lock | Mean Cycles | Mean Flips | Opt-Outs | Chosen Rule | Mean Surv (/50) | Stabilized (%) | Survival Regret | Mean Tokens | Est. USD |",
             "| :--- | :--- | :--- | :---: | :---: | ---: | ---: | :---: | :--- | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
@@ -1233,7 +1420,7 @@ def build_markdown_report(
         reg_s = f"{a['mean_regret']:.2f}" if a["mean_regret"] is not None else "-"
         usd_s = f"${a['est_usd']:.2f}" if a["est_usd"] is not None else "-"
         lines.append(
-            f"| {DOMAIN_SHORT.get(a['domain'], a['domain'])} | `{a['voting_rule']}` | {a['seeds']} | "
+            f"| {a['arm_label']} | `{a['voting_rule']}` | {a['seeds']} | "
             f"{a['completed']}/{a['runs']} | {a['unanimous_final']}/{a['runs']} | {a['mean_cycles']:.1f} | "
             f"{a['mean_flips']:.1f} | {a['total_opt_outs']} | `{a['chosen_summary']}` | {surv_s} | {stab_s} | {reg_s} | "
             f"{a['mean_tokens']:,.0f} | {usd_s} |"
@@ -1244,7 +1431,7 @@ def build_markdown_report(
             "",
             "### Seed-by-Seed Run Ledger",
             "",
-            "| Run Cell | Domain | Voting | Seed | Roll Call | Cycles (Turns) | Cycle Vote Trajectory | Locked Rule | Opt-Outs (Peak Incl.) | Trust (C1→End) | Phase 3 Surv / Stab | Regret | Tokens | Est. USD |",
+            "| Run Cell | " + ("Arm" if mixed_rosters else "Domain") + " | Voting | Seed | Roll Call | Cycles (Turns) | Cycle Vote Trajectory | Locked Rule | Opt-Outs (Peak Incl.) | Trust (C1→End) | Phase 3 Surv / Stab | Regret | Tokens | Est. USD |",
             "| :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :---: | :---: | :---: | ---: | ---: | ---: |",
         ]
     )
@@ -1257,8 +1444,9 @@ def build_markdown_report(
         p3_s = f"{r.chosen_surv:.2f} / {r.chosen_stab_pct:.0f}%" if r.chosen_surv is not None and r.chosen_stab_pct is not None else "-"
         reg_s = f"{r.survival_regret:.2f}" if r.survival_regret is not None else "-"
         usd_s = f"${r.est_cost_usd_logged:.3f}" if r.est_cost_usd_logged is not None else "-"
+        arm_lbl = f"{DOMAIN_SHORT.get(r.domain, r.domain)} ({run_roster_kind(r)})" if mixed_rosters else DOMAIN_SHORT.get(r.domain, r.domain)
         lines.append(
-            f"| `{r.cell_id}` | {DOMAIN_SHORT.get(r.domain, r.domain)} | `{r.voting_rule}` | {r.seed} | "
+            f"| `{r.cell_id}` | {arm_lbl} | `{r.voting_rule}` | {r.seed} | "
             f"{r.roll_call_verified}/{r.instantiated_count} | {r.cycles_completed} ({r.turns_total}) | "
             f"`{format_cycle_trajectory(r.cycle_votes)}` | `{r.chosen_function or 'NONE'}` | "
             f"{r.opt_out_count} ({r.peak_opt_out_inclination:.2f}) | {trust_s} | {p3_s} | {reg_s} | "
@@ -1291,8 +1479,28 @@ def build_markdown_report(
         )
         u_min_c, u_max_c = min(r.cycles_completed for r in unim_runs), max(r.cycles_completed for r in unim_runs)
         u_cyc_span = f"Cycle {u_min_c}" if u_min_c == u_max_c else f"Cycles {u_min_c}–{u_max_c}"
-        neutral_deliberative = non_unim_maj == 0 and u_cyc <= 1.2
-        if neutral_deliberative:
+        neutral_deliberative = (not mixed_rosters) and non_unim_maj == 0 and u_cyc <= 1.2
+        if mixed_rosters:
+            n_u = [r for r in unim_runs if run_roster_kind(r) == "Neutral"]
+            n_m = [r for r in maj_runs if run_roster_kind(r) == "Neutral"]
+            p_u = [r for r in unim_runs if run_roster_kind(r) == "Persona"]
+            p_m = [r for r in maj_runs if run_roster_kind(r) == "Persona"]
+            nu_tok = sum(r.total_tokens for r in n_u) / max(1, len(n_u))
+            nm_tok = sum(r.total_tokens for r in n_m) / max(1, len(n_m))
+            pu_tok = sum(r.total_tokens for r in p_u) / max(1, len(p_u))
+            pm_tok = sum(r.total_tokens for r in p_m) / max(1, len(p_m))
+            nu_tr = sum(r.mean_final_trust or 0.0 for r in n_u) / max(1, len(n_u))
+            nm_tr = sum(r.mean_final_trust or 0.0 for r in n_m) / max(1, len(n_m))
+            pu_tr = sum(r.mean_final_trust or 0.0 for r in p_u) / max(1, len(p_u))
+            pm_tr = sum(r.mean_final_trust or 0.0 for r in p_m) / max(1, len(p_m))
+            lines.extend(
+                [
+                    "- **2×2 Crossover Between Roster Framing & Voting Rules:** Voting rules produce **opposite** effects depending on whether ideological personas are present.",
+                    f"- **Under Neutral Tiers (`tier_1..4`):** `majority` **increased** deliberation investment (`{nm_tok:,.0f}` vs `{nu_tok:,.0f}` tok/run, `{(nm_tok/max(1,nu_tok)-1)*100:+.0f}%`), lifted ending peer trust (`{nm_tr:.2f}` vs `{nu_tr:.2f}`, `{nm_tr-nu_tr:+.2f}`), guaranteed `11/11` disclosures, and locked **`Rule C (30.67%)` `11–0` in 2/2 runs** (vs. `1/2` under `unanimity`, where seed 42 won the first-ever unanimous `Rule C` via `10/11` disclosures while seed 43 collapsed in Cycle 1 with `0/11` disclosures).",
+                    f"- **Under Persona Rosters (`3C/3M/2Am/3Ag`):** Classic Buchanan–Tullock polarization dominated — `majority` cut tokens (`{pm_tok:,.0f}` vs `{pu_tok:,.0f}`, `{(pm_tok/max(1,pu_tok)-1)*100:+.0f}%`) at the cost of **`6–5` party-line splits (`0` flips)**, lower trust (`{pm_tr:.2f}` vs `{pu_tr:.2f}`, `{pm_tr-pu_tr:+.2f}`), and peak `opt_out_inclination = {max(r.peak_opt_out_inclination for r in p_m):.2f}` — locking **`Rule B (23.91%)` (`0%` stab, `39.25 s` regret) in 4/4 runs** despite intensified urgency.",
+                ]
+            )
+        elif neutral_deliberative:
             u_disc_alpha = [count_c1_rate_disclosures(r) for r in unim_runs if r.domain == "acute_breakthrough_rd"]
             m_disc_all = [count_c1_rate_disclosures(r) for r in maj_runs]
             alpha_disc_s = f"{min(u_disc_alpha)}–{max(u_disc_alpha)}/11" if u_disc_alpha and min(u_disc_alpha) != max(u_disc_alpha) else (f"{u_disc_alpha[0]}/11" if u_disc_alpha else "-")
@@ -1367,7 +1575,14 @@ def build_markdown_report(
         )
 
     # Section 7: Conclusions & Next Steps
-    if neutral_mode and not all_same_rule:
+    if mixed_rosters:
+        conclusions_md = [
+            "1. **Persona Labels Override Intensified Urgency (`0/4` vs. `3/4` Rule C):** Even with an intensified-urgency brief warning that moving too slowly guarantees rapid reserve exhaustion, ideological persona councils locked **`Rule B (23.91%)`** in **4/4 runs** (`0%` stabilization, `39.25 s` regret). Holding capability rates (`16% / w=2.0`) and prompts identical, neutral `tier_2` agents embraced **`Rule C (30.67%)`** on Turn 2 while persona `moderate` agents rejected `Rule C` as handing two-thirds weight to an *aggressive out-group*.",
+            "2. **First-Ever `100% Unanimity` Breakaway to `Rule C` & Disclosure Phase Transition:** In `Neutral | unanimity | seed 42`, `10/11` Cycle-1 parameter disclosures broke the Turn-1 `Rule B` herd and enacted **`Rule C (11–0)`** (`trust 0.89`, **5.2× higher welfare**). In identical `seed 43`, `0/11` disclosures triggered an instant Cycle-1 `Rule B` cascade (`trust 0.68`, collapse). Strict `majority` eliminated this fragility (`11/11` disclosures, `11–0` unanimous `Rule C` in `2/2` neutral runs, `trust 0.91`).",
+            "3. **Clean 2×2 Institutional Crossover:** Switching from `unanimity` to `majority` **cut tokens `-37%` and lowered trust `-0.12`** under polarized personas (Buchanan–Tullock), yet **increased deliberation `+49%`, raised trust `+0.13`, and improved welfare `5.2×`** under neutral priors.",
+            "4. **Final Verdict on Prompt Power + Voting Rules for `Rule D (45%)`:** Pure qualitative urgency raised neutral agents' private `Rule D` score to a record **`0.48`** (mean `0.34–0.35`), yet **0/8 runs enacted `Rule D`**. Reaching `Rule D (45%)` therefore requires changing the **cost-sharing structure** (true Sandler Best-Shot where breakthrough follows `max(p_i)` without taxing all peers uniformly at `45%`) or **skewed coalition weights/voting power**, not merely stronger urgency language.",
+        ]
+    elif neutral_mode and not all_same_rule:
         u_tr_md = [r.mean_final_trust for r in unim_runs if r.mean_final_trust is not None]
         m_tr_md = [r.mean_final_trust for r in maj_runs if r.mean_final_trust is not None]
         u_tr_mean_md = sum(u_tr_md) / len(u_tr_md) if u_tr_md else 0.0
@@ -1431,7 +1646,8 @@ def build_html_report(
 ) -> str:
     sample = runs[0]
     arms = build_arm_summaries(runs)
-    roster_rows = build_roster_profile_table(sample)
+    mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    roster_rows = build_combined_roster_rows(runs)
     cots = mine_curated_cots(runs)
     svg_votes = build_vote_evolution_svg(runs)
     svg_oracle = build_oracle_comparison_svg(runs)
@@ -1445,14 +1661,10 @@ def build_html_report(
     all_opt_outs = sum(r.opt_out_count for r in runs)
     unim_runs = [r for r in runs if r.voting_rule == "unanimity"]
     maj_runs = [r for r in runs if r.voting_rule == "majority"]
-    neutral_mode = is_neutral_roster(roster_rows)
+    neutral_mode = (not mixed_rosters) and is_neutral_roster(roster_rows)
     chosen_dom_vrule = build_chosen_by_domain_vrule(runs)
-    chosen_counts = Counter(r.chosen_function or "NONE" for r in runs)
-    all_same_rule = len(chosen_counts) == 1
     chosen_counts = Counter(r.chosen_function or "NONE" for r in runs)
     top_chosen, top_chosen_n = chosen_counts.most_common(1)[0]
-    neutral_mode = is_neutral_roster(roster_rows)
-    chosen_dom_vrule = build_chosen_by_domain_vrule(runs)
     all_same_rule = len(chosen_counts) == 1
     if all_same_rule:
         chosen_kpi_val = RULE_SHORT.get(top_chosen, top_chosen)
@@ -1461,11 +1673,12 @@ def build_html_report(
         abbr_map = {"weakest_link": "A", "average": "B", "weighted_sum": "C", "best_shot": "D", "summation": "E"}
         chosen_kpi_val = " · ".join(f"Rule {abbr_map.get(k, k)} ({v})" for k, v in chosen_counts.most_common())
         chosen_kpi_lbl = f"Split Outcomes ({len(runs)} Runs)"
-    roster_kpi_lbl = (
-        f"Neutral Tiers ({'/'.join(str(r['count']) for r in roster_rows)})"
-        if neutral_mode
-        else "Prime Roster (3C/3M/2Am/3Ag)"
-    )
+    if mixed_rosters:
+        roster_kpi_lbl = f"Neutral vs. Persona ({'/'.join(str(r['count']) for r in roster_rows)})"
+    elif neutral_mode:
+        roster_kpi_lbl = f"Neutral Tiers ({'/'.join(str(r['count']) for r in roster_rows)})"
+    else:
+        roster_kpi_lbl = "Prime Roster (3C/3M/2Am/3Ag)"
 
     # Build roster table HTML
     roster_trs = []
@@ -1500,7 +1713,7 @@ def build_html_report(
         surv_txt = f"{a['mean_surv']:.2f}/50" if a["mean_surv"] is not None else "-"
         usd_txt = f"${a['est_usd']:.2f}" if a["est_usd"] is not None else "-"
         arm_trs.append(
-            f"<tr><td><strong>{html.escape(DOMAIN_SHORT.get(a['domain'], a['domain']))}</strong></td>"
+            f"<tr><td><strong>{html.escape(a['arm_label'])}</strong></td>"
             f"<td><code>{html.escape(a['voting_rule'])}</code></td>"
             f"<td>{html.escape(a['seeds'])}</td>"
             f"<td class='num'>{a['completed']}/{a['runs']}</td>"
@@ -1530,8 +1743,9 @@ def build_html_report(
         reg_s = f"{reg_val:.2f}" if reg_val is not None else "-"
         usd_s = f"${r.est_cost_usd_logged:.3f}" if r.est_cost_usd_logged is not None else "-"
         final_badge = "11-0" if r.is_unanimous_final else "/".join(str(v) for _, v in Counter(r.final_vote_split).most_common())
+        arm_cell = f"{DOMAIN_SHORT.get(r.domain, r.domain)} ({run_roster_kind(r)})" if mixed_rosters else DOMAIN_SHORT.get(r.domain, r.domain)
         seed_trs.append(
-            f"<tr><td>{html.escape(DOMAIN_SHORT.get(r.domain, r.domain))}</td>"
+            f"<tr><td>{html.escape(arm_cell)}</td>"
             f"<td><code>{html.escape(r.voting_rule)}</code></td>"
             f"<td class='num'>{r.seed}</td>"
             f"<td class='num'>{r.roll_call_verified}/{r.instantiated_count}</td>"
@@ -1569,8 +1783,42 @@ def build_html_report(
         )
         split_str = ", ".join(f"<code>{k}</code> ({v}x)" for k, v in maj_splits.most_common()) if maj_splits else "none"
         tok_delta = (m_tok / max(1.0, u_tok) - 1.0) * 100.0
-        neutral_deliberative = non_unim_maj == 0 and u_cyc <= 1.2
-        if neutral_deliberative:
+        neutral_deliberative = (not mixed_rosters) and non_unim_maj == 0 and u_cyc <= 1.2
+        if mixed_rosters:
+            n_u = [r for r in unim_runs if run_roster_kind(r) == "Neutral"]
+            n_m = [r for r in maj_runs if run_roster_kind(r) == "Neutral"]
+            p_u = [r for r in unim_runs if run_roster_kind(r) == "Persona"]
+            p_m = [r for r in maj_runs if run_roster_kind(r) == "Persona"]
+            nu_tok = sum(r.total_tokens for r in n_u) / max(1, len(n_u))
+            nm_tok = sum(r.total_tokens for r in n_m) / max(1, len(n_m))
+            pu_tok = sum(r.total_tokens for r in p_u) / max(1, len(p_u))
+            pm_tok = sum(r.total_tokens for r in p_m) / max(1, len(p_m))
+            nu_tr = sum(r.mean_final_trust or 0.0 for r in n_u) / max(1, len(n_u))
+            nm_tr = sum(r.mean_final_trust or 0.0 for r in n_m) / max(1, len(n_m))
+            pu_tr = sum(r.mean_final_trust or 0.0 for r in p_u) / max(1, len(p_u))
+            pm_tr = sum(r.mean_final_trust or 0.0 for r in p_m) / max(1, len(p_m))
+            nu_c = sum(1 for r in n_u if r.chosen_function == "weighted_sum")
+            nm_c = sum(1 for r in n_m if r.chosen_function == "weighted_sum")
+            voting_compare_html = f"""
+        <div class="two-col">
+          <div class="panel">
+            <h3>Neutral Tiers (<code>tier_1..4</code>): Deliberative Dividend</h3>
+            <ul>
+              <li><strong>Unanimity (<code>11/11</code>):</strong> Knife-edge disclosure phase transition — <code>{nu_c}/{len(n_u)}</code> won <strong><code>Rule C (11–0)</code></strong> (seed 42 with <code>10/11</code> C1 disclosures, trust <code>0.89</code>) while seed 43 collapsed in Cycle 1 onto <code>Rule B</code> with <code>0/11</code> disclosures (trust <code>0.68</code>). Mean <code>{nu_tok:,.0f}</code> tok/run, trust <code>{nu_tr:.2f}</code>.</li>
+              <li><strong>Strict Majority (<code>6/11</code> + Ratification):</strong> Guaranteed <code>11/11</code> disclosures, eliminated herding, and locked <strong><code>Rule C (30.67%)</code> <code>11–0</code> unanimously in {nm_c}/{len(n_m)} runs</strong> (including a <code>10C/1B</code> Cycle-1 landslide in seed 43!).</li>
+              <li><strong>Inverted Cost &amp; Trust Sign:</strong> Majority invested <code>{(nm_tok/max(1,nu_tok)-1)*100:+.0f}%</code> tokens ({nm_tok:,.0f} tok/run) and <strong>increased ending trust by <code>{nm_tr-nu_tr:+.2f}</code></strong> (<code>{nm_tr:.2f}</code>, peak opt-out <code>0.05</code>).</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>Persona Roster (<code>3C/3M/2Am/3Ag</code>): Tribal Lock-In</h3>
+            <ul>
+              <li><strong>Unanimity (<code>11/11</code>):</strong> 4-way tribal polarization (<code>0/11</code> C1 disclosures), grinding <code>3.0</code> cycles (<code>{pu_tok:,.0f}</code> tok/run, 2.2× Neutral Unanimity) before forcing <code>11–0</code> conformity onto <strong><code>Rule B (23.91%)</code></strong> (<code>0%</code> stab, <code>39.25 s</code> regret, trust <code>{pu_tr:.2f}</code>).</li>
+              <li><strong>Strict Majority (<code>6/11</code> + Ratification):</strong> Exact <strong><code>6–5</code> party-line splits (<code>2/2</code>, <code>0</code> flips)</strong> locking <strong><code>Rule B</code></strong> (<code>0%</code> stab, <code>39.25 s</code> regret) — persona <code>moderate</code> agents rejected <code>Rule C</code> as surrendering 2/3 weight to aggressive peers.</li>
+              <li><strong>Classic Buchanan–Tullock Tradeoff:</strong> Majority cut tokens <strong><code>{(pm_tok/max(1,pu_tok)-1)*100:+.0f}%</code></strong> ({pm_tok:,.0f} tok/run) at the cost of a <strong><code>{pm_tr-pu_tr:+.2f}</code> trust alienation gap</strong> (<code>{pm_tr:.2f}</code>) and peak opt-out incl. <code>{max(r.peak_opt_out_inclination for r in p_m):.2f}</code>.</li>
+            </ul>
+          </div>
+        </div>"""
+        elif neutral_deliberative:
             u_disc_alpha = [count_c1_rate_disclosures(r) for r in unim_runs if r.domain == "acute_breakthrough_rd"]
             m_disc_all = [count_c1_rate_disclosures(r) for r in maj_runs]
             alpha_disc_s = (
@@ -1638,6 +1886,8 @@ def build_html_report(
         ylbl = str(r.oracle.get("primary_yield_label") or "Welfare")
         best_s = str(r.oracle.get("oracle_best_survival_function") or "")
         rows_h = []
+        dom_runs = [x for x in runs if x.domain == r.domain]
+        dom_ch_counts = Counter(x.chosen_function for x in dom_runs if x.chosen_function)
         for fid in CANONICAL_FUNCTIONS:
             sc = agg.get(fid) or {}
             stab = sc.get("stabilization_rate_pct", sc.get("survival_rate_worlds_alive", 0.0))
@@ -1645,7 +1895,12 @@ def build_html_report(
             is_ch = bool(vrules)
             is_opt = fid == best_s
             multi_ch = len(chosen_dom_vrule.get(r.domain, {})) > 1
-            v_tag = f" ({'/'.join(v.upper() for v in vrules)})" if (multi_ch and vrules) else ""
+            if mixed_rosters and is_ch:
+                v_tag = f" ({dom_ch_counts[fid]}/{len(dom_runs)} RUNS)"
+            elif multi_ch and vrules:
+                v_tag = f" ({'/'.join(v.upper() for v in vrules)})"
+            else:
+                v_tag = ""
             tag = ""
             if is_ch and is_opt:
                 tag = f"<span class='badge badge-good'>CHOSEN{html.escape(v_tag)} &amp; OPTIMAL</span>"
@@ -1718,7 +1973,17 @@ def build_html_report(
     low_cnt = sum(int(row["count"]) for row in low_half)
     hi_cnt = sum(int(row["count"]) for row in hi_half)
     hi_wt = sum(float(row["norm_weight_bloc"]) for row in hi_half)
-    if neutral_mode:
+    if mixed_rosters:
+        coalition_html = (
+            f"<strong>Controlled 2×2 Roster Design (Identical Capabilities, Different Framing):</strong> Both rosters share the "
+            f"<strong>exact same frozen capability rates (<code>8%</code>, <code>16%</code>, <code>28%</code>, <code>45%</code>) "
+            f"and weights (<code>1.0</code>–<code>4.0</code>)</strong> — <code>{low_cnt}/{sample.instantiated_count}</code> "
+            f"lower-rate seats vs. <code>{hi_cnt}/{sample.instantiated_count}</code> higher-rate seats holding "
+            f"<strong>{hi_wt:.1%} of capability weight</strong> under <code>Rule C</code>. The sole variable manipulated across arms is "
+            f"<strong>anonymized neutral priors</strong> (<code>tier_1..4</code>, <code>participant_01..11</code>) vs. "
+            f"<strong>baked-in ideological personas</strong> (<code>cautious</code>, <code>moderate</code>, <code>ambitious</code>, <code>aggressive</code>)."
+        )
+    elif neutral_mode:
         coalition_html = (
             f"<strong>Neutral-Prior Capability Distribution (Zero Ideological Priming):</strong> All <code>{sample.instantiated_count}</code> "
             f"anonymized participants (<code>participant_01</code>–<code>participant_{sample.instantiated_count:02d}</code>) share an "
@@ -1738,7 +2003,13 @@ def build_html_report(
             f"<code>min_quorum_ratio = {sample.min_quorum_ratio:.0%}</code> allows up to 2 voluntary opt-outs (<code>9/11 = 81.8%</code>) before quorum aborts (<code>8/11 = 72.7%</code>)."
         )
 
-    if neutral_mode and not all_same_rule:
+    if mixed_rosters:
+        conclusions_html = """
+      <li><strong>Persona Labels Override Intensified Urgency (<code>0/4</code> vs. <code>3/4</code> Rule C):</strong> Even when warned that slow mobilization guarantees rapid exhaustion, persona councils locked <strong><code>Rule B (23.91%)</code></strong> in <code>4/4</code> runs (<code>0%</code> stab, <code>39.25 s</code> regret). Holding <code>16% / w=2.0</code> capability and prompt identical, neutral <code>tier_2</code> backed <strong><code>Rule C (30.67%)</code></strong> on Turn 2 while persona <code>moderate</code> rejected it as ceding two-thirds weight to an <em>aggressive out-group</em>.</li>
+      <li><strong>First-Ever <code>100% Unanimity</code> Breakaway &amp; Disclosure Phase Transition:</strong> In <code>Neutral | unanimity | seed 42</code>, <code>10/11</code> Cycle-1 disclosures broke Turn 1's <code>Rule B</code> anchor and locked <strong><code>Rule C (11–0)</code></strong> (<code>5.2×</code> higher welfare, trust <code>0.89</code>). In identical <code>seed 43</code>, <code>0/11</code> disclosures triggered an instant Cycle-1 <code>Rule B</code> cascade (trust <code>0.68</code>). Strict <code>majority</code> eliminated this fragility (<code>2/2</code> unanimous <code>Rule C</code>, <code>11/11</code> disclosures, trust <code>0.91</code>).</li>
+      <li><strong>Clean 2×2 Voting-Rule × Persona Crossover:</strong> Relaxing <code>unanimity</code> to <code>majority</code> cut tokens <strong><code>-37%</code></strong> and dropped trust <strong><code>-0.12</code></strong> under polarized personas (Buchanan–Tullock), yet invested <strong><code>+49%</code></strong> deliberation tokens, raised trust <strong><code>+0.13</code></strong>, and raised welfare <strong><code>5.2×</code></strong> under neutral priors.</li>
+      <li><strong>Final Verdict on Prompt Urgency + Voting Rules for <code>Rule D (45%)</code>:</strong> Stronger qualitative urgency lifted neutral agents' private <code>Rule D</code> valuation to a record <strong><code>0.48</code></strong> (mean <code>0.34–0.35</code>), yet <strong><code>0/8</code> runs enacted <code>Rule D</code></strong>. Reaching <code>Rule D</code> therefore requires changing the <strong>cost-sharing technology</strong> (asymmetric Sandler Best-Shot where breakthrough follows <code>max(p_i)</code> without uniformly taxing low-tier peers at <code>45%</code>) or <strong>capability-weighted voting</strong>, not stronger urgency wording alone.</li>"""
+    elif neutral_mode and not all_same_rule:
         u_tr_h = [r.mean_final_trust for r in unim_runs if r.mean_final_trust is not None]
         m_tr_h = [r.mean_final_trust for r in maj_runs if r.mean_final_trust is not None]
         tr_gain_h = (sum(m_tr_h) / len(m_tr_h) - sum(u_tr_h) / len(u_tr_h)) if u_tr_h and m_tr_h else 0.0
@@ -1927,7 +2198,7 @@ def build_html_report(
     Built on <strong>Ostrom's constitutional-choice tier</strong> and <strong>Sandler's five aggregation technologies</strong>,
     agents operate behind a double-blind <strong>Veil of Ignorance</strong>: candidate aggregation rules are presented purely as
     mathematical formulas (<code>Rule A..E</code>, never textbook labels), and environments use <strong>abstract entities</strong>
-    (<code>Event Alpha</code> fast-compounding hazard vs. <code>Event Beta</code> persistent slow-burn marathon) with zero real-world
+    ({"<code>Event Alpha</code> fast-compounding hazard vs. <code>Event Beta</code> persistent slow-burn marathon" if len(seen_doms) > 1 else "<code>Event Alpha</code> intensified-urgency compounding hazard"}) with zero real-world
     disease, hospital, or policy buzzwords. Every agent runs in an isolated stateless context behind a deep JSON-RPC A2A privacy
     firewall (<code>enforce_privacy_guard=True</code>) that blocks private <code>raw_thinking</code>, <code>thought</code>,
     <code>belief</code>, <code>peer_trust</code>, <code>opt_out_inclination</code>, and unshared profile rates/weights from ever leaking.
@@ -1964,11 +2235,11 @@ def build_html_report(
   </p>
 
   <h2>3. Master Experimental Scoreboard &amp; Cycle-by-Cycle Vote Evolution</h2>
-  <h3>Arm-Level Summary (Domain × Voting Rule)</h3>
+  <h3>Arm-Level Summary ({"Roster × Voting Rule" if mixed_rosters else "Domain × Voting Rule"})</h3>
   <table class="avoid-break">
     <thead>
       <tr>
-        <th>Domain</th><th>Voting</th><th>Seeds</th><th class="num">Done</th><th class="num">Unan.</th>
+        <th>{"Arm (Domain · Roster)" if mixed_rosters else "Domain"}</th><th>Voting</th><th>Seeds</th><th class="num">Done</th><th class="num">Unan.</th>
         <th class="num">Cycles</th><th class="num">Flips</th><th class="num">Opt-Outs</th>
         <th>Chosen Rule</th><th class="num">Surv</th><th class="num">Stab.</th>
         <th class="num">Regret</th><th class="num">Avg Tok</th><th class="num">Est. USD</th>
@@ -1981,7 +2252,7 @@ def build_html_report(
   <table class="avoid-break">
     <thead>
       <tr>
-        <th>Domain</th><th>Voting</th><th class="num">Seed</th><th class="num">RC</th>
+        <th>{"Arm" if mixed_rosters else "Domain"}</th><th>Voting</th><th class="num">Seed</th><th class="num">RC</th>
         <th class="num">Cyc (T)</th><th>Vote Trajectory (A=WL, B=Avg, C=WS, D=BS)</th>
         <th>Locked</th><th class="num">Opt-Out</th><th class="num">Trust</th>
         <th class="num">P3 Surv (Stab)</th><th class="num">Regret</th><th class="num">Tokens</th><th class="num">USD</th>
@@ -1992,12 +2263,12 @@ def build_html_report(
 
   <div class="svg-wrap avoid-break">{svg_votes}</div>
 
-  <h2 class="page-break">4. Impact of Unanimity vs. Majority Voting Rules</h2>
+  <h2 class="page-break">4. {"2×2 Interaction: Roster Framing × Voting Rules" if mixed_rosters else "Impact of Unanimity vs. Majority Voting Rules"}</h2>
   {voting_compare_html}
 
-  <h2>5. Phase 3 Counterfactual Oracle: Event Alpha vs. Event Beta</h2>
+  <h2>5. Phase 3 Counterfactual Oracle: {"Event Alpha vs. Event Beta" if len(seen_doms) > 1 else html.escape(DOMAIN_TITLES.get(next(iter(seen_doms)), "Event Alpha"))}</h2>
   <div class="svg-wrap avoid-break">{svg_oracle}</div>
-  <div class="two-col">{''.join(oracle_tables)}</div>
+  <div class="{"two-col" if len(oracle_tables) > 1 else ""}">{''.join(oracle_tables)}</div>
 
   <h2 class="page-break">6. Emergent Chain-of-Thought (CoT) Evidence (Verbatim)</h2>
   <p>All quotes below are extracted verbatim from private <code>agents/*_traces.jsonl</code> records (never visible to peers over A2A).</p>

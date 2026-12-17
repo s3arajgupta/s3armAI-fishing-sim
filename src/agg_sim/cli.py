@@ -46,6 +46,12 @@ def _add_common_args(cmd: argparse.ArgumentParser) -> None:
         default=None,
         help="Threshold ratio in (0.5, 1.0) used when --voting-rule supermajority (default 0.75)",
     )
+    cmd.add_argument(
+        "--hide-parameters",
+        action="store_true",
+        default=None,
+        help="Enforce structural non-disclosure of private rates and capability weights during Phase 2 debate",
+    )
     cmd.add_argument("--max-debate-cycles", type=int, default=None, help="Override max Phase 2 round-robin cycles")
     cmd.add_argument("--min-quorum-ratio", type=float, default=None, help="Override minimum active quorum ratio (e.g. 0.75)")
     cmd.add_argument("--phase3-seasons", type=int, default=None, help="Override Phase 3 deterministic rollout seasons (default 50)")
@@ -100,6 +106,8 @@ def _collect_llm_override(args: argparse.Namespace) -> dict[str, Any]:
         val = getattr(args, key, None)
         if val is not None:
             out[key] = val
+    if getattr(args, "hide_parameters", None):
+        out["allow_parameter_disclosure"] = False
     return out
 
 
@@ -119,6 +127,8 @@ def _collect_scenario_overrides(args: argparse.Namespace) -> dict[str, Any]:
         val = getattr(args, key, None)
         if val is not None:
             out[key] = val
+    if getattr(args, "hide_parameters", None):
+        out["allow_parameter_disclosure"] = False
     return out
 
 

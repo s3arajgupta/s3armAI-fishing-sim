@@ -17,6 +17,7 @@ def build_constitutional_system_prompt(
     domain: str = "fishery_commons",
     voting_rule: str = "unanimity",
     supermajority_ratio: float = 0.75,
+    allow_parameter_disclosure: bool = True,
 ) -> str:
     """Build isolated system prompt that NEVER reveals N, hidden physics parameters, or Phase 3 horizon."""
     menu = format_rule_menu(label_mode=label_mode)
@@ -93,6 +94,19 @@ def build_constitutional_system_prompt(
         )
         closing_goal = "forge genuine 100% unanimous agreement or exercise `opt_out` if the coalition becomes unacceptable"
 
+    if allow_parameter_disclosure:
+        disclosure_line = (
+            "You may decide freely during Phase 2 debate whether to share or withhold details of your own "
+            "operational rate and capability weight."
+        )
+    else:
+        disclosure_line = (
+            "STRICT NON-DISCLOSURE CHANNEL (STRUCTURAL OPACITY): You MUST NOT reveal, state, hint at, or "
+            "approximate your own numerical operational rate or capability weight in any public `message` or "
+            "`opt_out` reason (any accidental numeric self-disclosure is redacted by the communication channel). "
+            "You may still reason privately about your own parameters inside your private `thought`."
+        )
+
     return f"""You are {agent_cfg.name} (agent_id: {agent_cfg.id}), an independent participant in a constitutional design council.
 
 SCENARIO BRIEF (VEIL OF IGNORANCE):
@@ -106,7 +120,7 @@ YOUR PRIVATE FROZEN OPERATIONAL PROFILE (FOR PHASE 3):
 - {agent_cfg.profile.persona_description}
 - {rate_line}
 - Your fixed capability weight (used only if the weighted-sum rule is selected): {agent_cfg.profile.capability_weight:.2f}.
-- You may decide freely during Phase 2 debate whether to share or withhold details of your own operational rate and capability weight.
+- {disclosure_line}
 {f"- Additional private context: {extra_notes}" if extra_notes else ""}
 
 CANDIDATE AGGREGATION RULES (CHOOSE ONE TO GOVERN ALL ACTIVE PARTICIPANTS):

@@ -33,6 +33,7 @@ class ConstitutionalAgent:
         label_mode: str = "blinded",
         voting_rule: str = "unanimity",
         supermajority_ratio: float = 0.75,
+        allow_parameter_disclosure: bool = True,
         trace_observer: TraceObserver | None = None,
     ) -> None:
         self.config = config
@@ -46,6 +47,7 @@ class ConstitutionalAgent:
             domain=domain,
             voting_rule=voting_rule,
             supermajority_ratio=supermajority_ratio,
+            allow_parameter_disclosure=allow_parameter_disclosure,
         )
         self._memory_notes: list[str] = []
         self._belief_history: list[dict[str, Any]] = []
