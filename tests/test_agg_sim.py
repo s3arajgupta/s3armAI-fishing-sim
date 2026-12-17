@@ -758,7 +758,15 @@ def test_structural_non_disclosure_redactor_and_inverted_weights_configs(tmp_pat
                         "message": f"My rate is {self._rate:.0%} ({self._rate:.2f}) and w={self._weight:.0f}!",
                     },
                 }
-            return LLMResponse(content=json.dumps(body), raw_thinking="ok", prompt_tokens=10, completion_tokens=10)
+            return LLMResponse(
+                content=json.dumps(body),
+                raw_thinking="ok",
+                parsed_json=body,
+                model="mock-leaky",
+                finish_reason="stop",
+                prompt_tokens=10,
+                completion_tokens=10,
+            )
 
     sc_op_full_wire = replace(sc_op, wire_log_mode="full", max_debate_cycles=1)
     clients = {a.id: _LeakyLLM(a.profile.harvest_rate, a.profile.capability_weight) for a in sc_op_full_wire.agents}
