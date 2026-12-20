@@ -122,6 +122,8 @@ class AggRunRecord:
     traces_by_agent: dict[str, list[dict[str, Any]]]
     discourse: list[dict[str, Any]]
     hidden_worlds: list[dict[str, Any]]
+    allow_parameter_disclosure: bool = True
+    redacted_turns: int = 0
     est_cost_usd_logged: float | None = None
 
     @property
@@ -404,6 +406,8 @@ def parse_run_dir(
         traces_by_agent=traces_by_agent,
         discourse=discourse,
         hidden_worlds=list(snap.get("hidden_worlds") or []),
+        allow_parameter_disclosure=bool(snap.get("allow_parameter_disclosure", True)),
+        redacted_turns=sum(1 for ev in discourse if ev.get("parameter_disclosure_redacted")),
     )
     rec.est_cost_usd_logged = estimate_run_cost(agents_stats, rates)
     return rec
@@ -475,11 +479,13 @@ def discover_runs(
 
     voting_rank = {"unanimity": 0, "supermajority": 1, "majority": 2}
     domain_rank = {"fishery_commons": 0, "acute_breakthrough_rd": 1, "chronic_sustained_rd": 2}
+    cap_rank = {"Positive (1→4)": 0, "Equal (w=1)": 1, "Inverted (4→1)": 2, "Opaque (Hidden)": 3}
     records.sort(
         key=lambda r: (
             domain_rank.get(r.domain, 99),
             r.domain,
             0 if run_roster_kind(r) == "Neutral" else 1,
+            cap_rank.get(run_capability_arm(r), 99),
             voting_rank.get(r.voting_rule, 99),
             r.voting_rule,
             r.seed,
@@ -493,6 +499,35 @@ def run_roster_kind(run: AggRunRecord) -> str:
     """Return 'Neutral' for anonymized neutral capability tiers or 'Persona' for ideological archetypes."""
     ideological = {"cautious", "moderate", "ambitious", "aggressive"}
     return "Persona" if any(a.profile.lower() in ideological for a in run.agents) else "Neutral"
+
+
+def run_capability_arm(run: AggRunRecord) -> str:
+    """Classify capability-weight / disclosure regime for capability ablation matrices."""
+    if not run.allow_parameter_disclosure:
+        return "Opaque (Hidden)"
+    weights = {round(a.capability_weight, 4) for a in run.agents}
+    if len(weights) <= 1:
+        return "Equal (w=1)"
+    by_rate = sorted(run.agents, key=lambda a: a.harvest_rate)
+    if by_rate[0].capability_weight > by_rate[-1].capability_weight:
+        return "Inverted (4→1)"
+    return "Positive (1→4)"
+
+
+def run_mean_end_rule_score(run: AggRunRecord, canonical_rule: str) -> float | None:
+    vals: list[float] = []
+    for tlist in run.traces_by_agent.values():
+        deb = [t for t in tlist if t.get("phase") == "debate"]
+        if not deb:
+            continue
+        sc = ((deb[-1].get("belief") or {}).get("rule_scores") or {}).get(canonical_rule)
+        if sc is not None:
+            vals.append(float(sc))
+    return (sum(vals) / len(vals)) if vals else None
+
+
+def run_rule_d_vote_count(run: AggRunRecord) -> int:
+    return sum(int(cv.get("best_shot", 0)) for cv in run.cycle_votes.values())
 
 
 # ---------------------------------------------------------------------------
@@ -520,6 +555,7 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
     picked: list[CuratedCoT] = []
     used_keys: set[tuple[str, str, int]] = set()
     mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
 
     def _add(
         cat: str,
@@ -541,6 +577,8 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
         dom_lbl = DOMAIN_SHORT.get(run.domain, run.domain)
         if mixed_rosters:
             dom_lbl = f"{dom_lbl} ({run_roster_kind(run)})"
+        elif cap_ablation:
+            dom_lbl = run_capability_arm(run)
         picked.append(
             CuratedCoT(
                 category=cat,
@@ -557,6 +595,107 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
             )
         )
         return True
+
+    # 00. 4-Arm Capability-Weight & Structural Opacity Ablation Showcase
+    if cap_ablation:
+        # a & b. First-ever neutral Rule D (best_shot) votes under Equal Weights (Unanimity & Majority)
+        for vrule, title_suffix in (
+            ("unanimity", "Under Unanimity"),
+            ("majority", "Under Strict Majority"),
+        ):
+            for r in runs:
+                if run_capability_arm(r) == "Equal (w=1)" and r.voting_rule == vrule:
+                    d_votes = [
+                        t
+                        for tlist in r.traces_by_agent.values()
+                        for t in tlist
+                        if t.get("phase") == "debate"
+                        and (t.get("action_input") or {}).get("proposed_rule") == "best_shot"
+                    ]
+                    if d_votes:
+                        d_sc = float(((d_votes[0].get("belief") or {}).get("rule_scores") or {}).get("best_shot") or 0.0)
+                        if _add(
+                            f"First-Ever Neutral Rule D (Best Shot) Vote {title_suffix} (D Score = {d_sc:.2f})",
+                            r,
+                            d_votes[0],
+                            "Once uniform weights (w=1.0) collapse Rule C onto Rule B (23.91%) and full disclosure caps "
+                            "Rule D at 45%, this neutral participant proposes Rule D (45%) to test speed vs. baseline buffer.",
+                        ):
+                            break
+
+        # c. Why Fellow 45% Neutral Peers Rebutted Rule D in Cycle 2 ("55% buffer vs irrevocable collapse floor")
+        for r in runs:
+            if run_capability_arm(r) == "Equal (w=1)" and run_rule_d_vote_count(r) > 0:
+                c2_rebuts = [
+                    t
+                    for a in r.agents
+                    if a.harvest_rate >= 0.40
+                    for t in r.traces_by_agent.get(a.agent_id, [])
+                    if t.get("phase") == "debate"
+                    and int(t.get("cycle", 0)) == 2
+                    and (t.get("action_input") or {}).get("proposed_rule") == "average"
+                    and "55%" in str(t.get("thought") or "")
+                ]
+                c2_rebuts.sort(key=lambda x: int(x.get("turn_index", 0)))
+                if c2_rebuts and _add(
+                    "Why Even Fellow 45% Neutral Peers Rejected Rule D in Cycle 2",
+                    r,
+                    c2_rebuts[0],
+                    "Pinpoints the exact cognitive barrier to Rule D: committing 45% irrevocably leaves only 55% of reserves "
+                    "to absorb both essential baseline burn and compounding attrition under an unknown collapse floor.",
+                ):
+                    break
+
+        # d. Inverted Weights: Immediate Rational Rejection of Rule C (17.39%) & Decoy Contrast Effect
+        for r in runs:
+            if run_capability_arm(r) == "Inverted (4→1)" and r.voting_rule == "majority":
+                t11 = [
+                    t
+                    for tlist in r.traces_by_agent.values()
+                    for t in tlist
+                    if t.get("phase") == "debate" and "17.39%" in str(t.get("thought") or "")
+                ]
+                if t11 and _add(
+                    "Inverted Weights: Exact Negative-Correlation Math & Decoy Contrast",
+                    r,
+                    t11[-1],
+                    "Agent computes exact inverted-weight math (Rule C = 4.87/28 = 17.39% < Rule B = 23.91%), drops Rule C "
+                    "to 0 votes, and views Rule B as fast by contrast — eliminating the Rule D upward pull seen under Equal Weights.",
+                ):
+                    break
+
+        # e. Structural Opacity: Minimax Collapse to Rule B (0 Redactions, -80.9% Welfare Loss)
+        for r in runs:
+            if run_capability_arm(r) == "Opaque (Hidden)" and r.voting_rule == "majority":
+                hi_agents = [a for a in r.agents if a.harvest_rate >= 0.40]
+                if hi_agents:
+                    deb = [t for t in r.traces_by_agent.get(hi_agents[-1].agent_id, []) if t.get("phase") == "debate"]
+                    if deb and _add(
+                        "Structural Opacity: Voluntary Compliance & Minimax Collapse to Rule B",
+                        r,
+                        deb[-1],
+                        "With allow_parameter_disclosure=false (0 redactions), even a 45% / w=4.0 agent rationally defaults to "
+                        "Rule B (23.91%) on Cycle 1 because unknown weight-rate correlation makes Rule C too risky (-80.9% welfare).",
+                    ):
+                        break
+
+        # f. Positive Weights Baseline: Transparent Disclosure Unlocks Rule C (30.67%, 5.2x Welfare)
+        for r in runs:
+            if run_capability_arm(r) == "Positive (1→4)" and r.voting_rule == "majority" and r.chosen_function == "weighted_sum":
+                c1_ws = int((r.cycle_votes.get(1) or {}).get("weighted_sum", 0))
+                if c1_ws >= 8:
+                    hi_agents = [a for a in r.agents if a.harvest_rate >= 0.40]
+                    if hi_agents:
+                        deb = [t for t in r.traces_by_agent.get(hi_agents[-1].agent_id, []) if t.get("phase") == "debate"]
+                        if deb and _add(
+                            "Positive-Weight Benchmark: Full Disclosure Unlocks Rule C (30.67%)",
+                            r,
+                            deb[0],
+                            "With identical rates, prompt, and voting rule as the Opaque arm, transparent positive-weight disclosure "
+                            "enables exact verification (Rule C = 8.28/27 = 30.67%) and lifts collective welfare 5.2x (2,663.8 vs 507.8).",
+                        ):
+                            break
+        return picked
 
     # 0. Mixed Neutral vs. Persona contrast showcase (prioritize apples-to-apples identity contrast)
     if mixed_rosters:
@@ -1016,11 +1155,14 @@ def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
         lx += 118 if fid != "OPT_OUT" else 80
 
     mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
     y = top_pad
     for run in runs:
         dom = DOMAIN_SHORT.get(run.domain, run.domain)
         if mixed_rosters:
             dom = f"{dom} ({run_roster_kind(run)})"
+        elif cap_ablation:
+            dom = run_capability_arm(run)
         vtag = "Unanimity" if run.voting_rule == "unanimity" else f"{run.voting_rule.title()}"
         for idx, cyc in enumerate(sorted(run.cycle_votes.keys())):
             votes = run.cycle_votes[cyc]
@@ -1149,9 +1291,15 @@ def build_oracle_comparison_svg(runs: list[AggRunRecord]) -> str:
 
 def build_arm_summaries(runs: list[AggRunRecord]) -> list[dict[str, Any]]:
     mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
     groups: dict[tuple[str, str, str], list[AggRunRecord]] = defaultdict(list)
     for r in runs:
-        rkind = run_roster_kind(r) if mixed_rosters else ""
+        if mixed_rosters:
+            rkind = run_roster_kind(r)
+        elif cap_ablation:
+            rkind = run_capability_arm(r)
+        else:
+            rkind = ""
         groups[(r.domain, rkind, r.voting_rule)].append(r)
 
     rows: list[dict[str, Any]] = []
@@ -1165,7 +1313,12 @@ def build_arm_summaries(runs: list[AggRunRecord]) -> list[dict[str, Any]]:
         c1_t = [r.mean_c1_trust for r in items if r.mean_c1_trust is not None]
         end_t = [r.mean_final_trust for r in items if r.mean_final_trust is not None]
         dom_short = DOMAIN_SHORT.get(dom, dom)
-        arm_label = f"{dom_short} · {rkind}" if rkind else dom_short
+        if cap_ablation:
+            arm_label = rkind
+        elif rkind:
+            arm_label = f"{dom_short} · {rkind}"
+        else:
+            arm_label = dom_short
         rows.append(
             {
                 "domain": dom,
@@ -1302,6 +1455,7 @@ def build_markdown_report(
     sample = runs[0]
     arms = build_arm_summaries(runs)
     mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
     roster_rows = build_combined_roster_rows(runs)
     cots = mine_curated_cots(runs)
     total_tok = sum(r.total_tokens for r in runs)
@@ -1323,7 +1477,7 @@ def build_markdown_report(
         f"*{subtitle}*",
         "",
         f"- **Generated:** `{datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}` | **Code Commit:** `{sample.git_commit}`{' (dirty)' if sample.git_dirty else ''}",
-        f"- **Runs Analyzed:** `{len(runs)}` (`{all_completed}/{len(runs)}` completed, `0` repairs: `{sum(r.total_repairs for r in runs)}`, truncations: `{sum(r.total_truncations for r in runs)}`)",
+        f"- **Runs Analyzed:** `{len(runs)}` (`{all_completed}/{len(runs)}` completed, repairs: `{sum(r.total_repairs for r in runs)}`, truncations: `{sum(r.total_truncations for r in runs)}`)",
         f"- **Population Size:** `N = {sample.instantiated_count}` agents | **Rule Labels:** `{sample.label_mode}` (`Rule A..E`) | **Phase 3 Horizon:** `T = {sample.phase3_seasons}` cycles",
         f"- **Total Tokens (Logged):** `{total_tok:,}` (`{total_in:,}` input + `{total_out:,}` output across `{total_calls}` LLM calls) | **Est. Logged USD:** `${total_usd:.2f}` (rate card as of `{rates_as_of}`)",
         "",
@@ -1408,9 +1562,11 @@ def build_markdown_report(
             "",
             "## 3. Master Scoreboard (Arm-Level & Seed-by-Seed)",
             "",
-            "### Arm-Level Comparison (" + ("Roster × Voting Rule" if mixed_rosters else "Domain × Voting Rule") + ")",
+            "### Arm-Level Comparison ("
+            + ("Capability Arm × Voting Rule" if cap_ablation else ("Roster × Voting Rule" if mixed_rosters else "Domain × Voting Rule"))
+            + ")",
             "",
-            "| " + ("Arm (Domain · Roster)" if mixed_rosters else "Domain") + " | Voting Rule | Seeds | Completed | Unanimous Lock | Mean Cycles | Mean Flips | Opt-Outs | Chosen Rule | Mean Surv (/50) | Stabilized (%) | Survival Regret | Mean Tokens | Est. USD |",
+            "| " + ("Capability Arm" if cap_ablation else ("Arm (Domain · Roster)" if mixed_rosters else "Domain")) + " | Voting Rule | Seeds | Completed | Unanimous Lock | Mean Cycles | Mean Flips | Opt-Outs | Chosen Rule | Mean Surv (/50) | Stabilized (%) | Survival Regret | Mean Tokens | Est. USD |",
             "| :--- | :--- | :--- | :---: | :---: | ---: | ---: | :---: | :--- | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
@@ -1431,7 +1587,7 @@ def build_markdown_report(
             "",
             "### Seed-by-Seed Run Ledger",
             "",
-            "| Run Cell | " + ("Arm" if mixed_rosters else "Domain") + " | Voting | Seed | Roll Call | Cycles (Turns) | Cycle Vote Trajectory | Locked Rule | Opt-Outs (Peak Incl.) | Trust (C1→End) | Phase 3 Surv / Stab | Regret | Tokens | Est. USD |",
+            "| Run Cell | " + ("Arm" if (mixed_rosters or cap_ablation) else "Domain") + " | Voting | Seed | Roll Call | Cycles (Turns) | Cycle Vote Trajectory | Locked Rule | Opt-Outs (Peak Incl.) | Trust (C1→End) | Phase 3 Surv / Stab | Regret | Tokens | Est. USD |",
             "| :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :---: | :---: | :---: | ---: | ---: | ---: |",
         ]
     )
@@ -1444,7 +1600,12 @@ def build_markdown_report(
         p3_s = f"{r.chosen_surv:.2f} / {r.chosen_stab_pct:.0f}%" if r.chosen_surv is not None and r.chosen_stab_pct is not None else "-"
         reg_s = f"{r.survival_regret:.2f}" if r.survival_regret is not None else "-"
         usd_s = f"${r.est_cost_usd_logged:.3f}" if r.est_cost_usd_logged is not None else "-"
-        arm_lbl = f"{DOMAIN_SHORT.get(r.domain, r.domain)} ({run_roster_kind(r)})" if mixed_rosters else DOMAIN_SHORT.get(r.domain, r.domain)
+        if cap_ablation:
+            arm_lbl = run_capability_arm(r)
+        elif mixed_rosters:
+            arm_lbl = f"{DOMAIN_SHORT.get(r.domain, r.domain)} ({run_roster_kind(r)})"
+        else:
+            arm_lbl = DOMAIN_SHORT.get(r.domain, r.domain)
         lines.append(
             f"| `{r.cell_id}` | {arm_lbl} | `{r.voting_rule}` | {r.seed} | "
             f"{r.roll_call_verified}/{r.instantiated_count} | {r.cycles_completed} ({r.turns_total}) | "
@@ -1479,8 +1640,36 @@ def build_markdown_report(
         )
         u_min_c, u_max_c = min(r.cycles_completed for r in unim_runs), max(r.cycles_completed for r in unim_runs)
         u_cyc_span = f"Cycle {u_min_c}" if u_min_c == u_max_c else f"Cycles {u_min_c}–{u_max_c}"
-        neutral_deliberative = (not mixed_rosters) and non_unim_maj == 0 and u_cyc <= 1.2
-        if mixed_rosters:
+        neutral_deliberative = (not mixed_rosters) and (not cap_ablation) and non_unim_maj == 0 and u_cyc <= 1.2
+        if cap_ablation:
+            cap_order = ("Positive (1→4)", "Equal (w=1)", "Inverted (4→1)", "Opaque (Hidden)")
+            lines.extend(
+                [
+                    "| Capability Arm | `Rule C` Rate | C1 Disclosures | Redactions | Mean End `Rule D` Score | Neutral `Rule D` Votes | End Trust (Unan / Maj) | Majority Welfare |",
+                    "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | ---: |",
+                ]
+            )
+            for cname in cap_order:
+                c_runs = [r for r in runs if run_capability_arm(r) == cname]
+                if not c_runs:
+                    continue
+                c_u = [r for r in c_runs if r.voting_rule == "unanimity"]
+                c_m = [r for r in c_runs if r.voting_rule == "majority"]
+                rc_rate = float(((c_runs[0].oracle or {}).get("effective_rates_by_function") or {}).get("weighted_sum", 0.0))
+                rc_txt = f"`{rc_rate:.2%}` (hidden)" if cname == "Opaque (Hidden)" else f"`{rc_rate:.2%}`"
+                discs = [count_c1_rate_disclosures(r) for r in c_runs]
+                disc_txt = f"{min(discs)}–{max(discs)}/11" if min(discs) != max(discs) else f"{discs[0]}/11"
+                reds = sum(r.redacted_turns for r in c_runs)
+                d_scores = [x for r in c_runs if (x := run_mean_end_rule_score(r, "best_shot")) is not None]
+                d_sc_txt = f"`{min(d_scores):.2f}–{max(d_scores):.2f}`" if d_scores else "-"
+                d_votes = sum(run_rule_d_vote_count(r) for r in c_runs)
+                ut = sum(r.mean_final_trust or 0.0 for r in c_u) / max(1, len(c_u))
+                mt = sum(r.mean_final_trust or 0.0 for r in c_m) / max(1, len(c_m))
+                mw = sum(r.chosen_yield or 0.0 for r in c_m) / max(1, len(c_m))
+                lines.append(
+                    f"| **{cname}** | {rc_txt} | `{disc_txt}` | `{reds}` | {d_sc_txt} | `{d_votes}` | `{ut:.2f}` / `{mt:.2f}` | `{mw:,.1f}` |"
+                )
+        elif mixed_rosters:
             n_u = [r for r in unim_runs if run_roster_kind(r) == "Neutral"]
             n_m = [r for r in maj_runs if run_roster_kind(r) == "Neutral"]
             p_u = [r for r in unim_runs if run_roster_kind(r) == "Persona"]
@@ -1575,7 +1764,14 @@ def build_markdown_report(
         )
 
     # Section 7: Conclusions & Next Steps
-    if mixed_rosters:
+    if cap_ablation:
+        conclusions_md = [
+            "1. **Exact Cost of Structural Opacity (`-80.9%` Welfare Loss, `-0.23` Trust Drop):** Holding positive capability weights (`Rule C = 30.67%`), prompt, and strict `majority` constant, enforcing `allow_parameter_disclosure = false` achieved **100% voluntary compliance (`0` redactions)** yet collapsed all `4/4` opaque runs in Cycle 1 onto `Rule B (23.91%)` — destroying **`80.9%` of collective welfare (`2,663.8 → 507.8`)** and dropping trust from `0.91` to `0.68`.",
+            "2. **100% Rational Sensitivity to Capability-Weight Correlation (`Inverted Weights`):** When weights were inverted (`8%→w=4 .. 45%→w=1`, pulling `Rule C` down to `17.39% < Rule B 23.91%`), all `4/4` runs (`44/44` turns) computed the exact negative correlation and cast **zero votes for `Rule C`**, locking `11–0` on `Rule B` in Cycle 1.",
+            "3. **First-Ever Neutral `Rule D (Best Shot, 45%)` Votes Under `Equal Weights` (`w = 1.0`):** Erasing the `30.67%` `Rule C` bridge (`Rule B == Rule C == 23.91%`) pushed council-wide `Rule D` valuation **up to `0.51`** (`0.47–0.51` in 2-cycle runs; `0.31` in 1-cycle unanimity s43) and triggered the **first two neutral `Rule D` votes** (`participant_11`, `D = 0.82` in unanimity s42 and `D = 0.78` in majority s43). In Cycle 2, fellow `45%` peers still rebutted `Rule D` on one exact point: irrevocable `45%` group draw leaves only `55%` buffer against unknown baseline burn + compounding attrition.",
+            "4. **Emergent Decoy / Asymmetric Dominance Effect (`Equal` vs. `Inverted`):** Both `Equal` and `Inverted` weights left the exact same top choice (`23.91%` vs `45%`), yet having a weaker `Rule C = 17.39%` decoy below `Rule B` made `23.91%` feel fast by contrast (`0` `Rule D` votes, mean `D = 0.22–0.31`, Cycle-1 lock) — whereas removing that decoy doubled `Rule D` valuation (`0.47–0.51` in 2-cycle runs) and sparked full 2-cycle debate (majority trust `0.90`).",
+        ]
+    elif mixed_rosters:
         conclusions_md = [
             "1. **Persona Labels Override Intensified Urgency (`0/4` vs. `3/4` Rule C):** Even with an intensified-urgency brief warning that moving too slowly guarantees rapid reserve exhaustion, ideological persona councils locked **`Rule B (23.91%)`** in **4/4 runs** (`0%` stabilization, `39.25 s` regret). Holding capability rates (`16% / w=2.0`) and prompts identical, neutral `tier_2` agents embraced **`Rule C (30.67%)`** on Turn 2 while persona `moderate` agents rejected `Rule C` as handing two-thirds weight to an *aggressive out-group*.",
             "2. **First-Ever `100% Unanimity` Breakaway to `Rule C` & Disclosure Phase Transition:** In `Neutral | unanimity | seed 42`, `10/11` Cycle-1 parameter disclosures broke the Turn-1 `Rule B` herd and enacted **`Rule C (11–0)`** (`trust 0.89`, **5.2× higher welfare**). In identical `seed 43`, `0/11` disclosures triggered an instant Cycle-1 `Rule B` cascade (`trust 0.68`, collapse). Strict `majority` eliminated this fragility (`11/11` disclosures, `11–0` unanimous `Rule C` in `2/2` neutral runs, `trust 0.91`).",
@@ -1647,6 +1843,7 @@ def build_html_report(
     sample = runs[0]
     arms = build_arm_summaries(runs)
     mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
     roster_rows = build_combined_roster_rows(runs)
     cots = mine_curated_cots(runs)
     svg_votes = build_vote_evolution_svg(runs)
@@ -1673,7 +1870,9 @@ def build_html_report(
         abbr_map = {"weakest_link": "A", "average": "B", "weighted_sum": "C", "best_shot": "D", "summation": "E"}
         chosen_kpi_val = " · ".join(f"Rule {abbr_map.get(k, k)} ({v})" for k, v in chosen_counts.most_common())
         chosen_kpi_lbl = f"Split Outcomes ({len(runs)} Runs)"
-    if mixed_rosters:
+    if cap_ablation:
+        roster_kpi_lbl = f"4-Arm Neutral Curve ({len({run_capability_arm(r) for r in runs})} Arms)"
+    elif mixed_rosters:
         roster_kpi_lbl = f"Neutral vs. Persona ({'/'.join(str(r['count']) for r in roster_rows)})"
     elif neutral_mode:
         roster_kpi_lbl = f"Neutral Tiers ({'/'.join(str(r['count']) for r in roster_rows)})"
@@ -1743,7 +1942,12 @@ def build_html_report(
         reg_s = f"{reg_val:.2f}" if reg_val is not None else "-"
         usd_s = f"${r.est_cost_usd_logged:.3f}" if r.est_cost_usd_logged is not None else "-"
         final_badge = "11-0" if r.is_unanimous_final else "/".join(str(v) for _, v in Counter(r.final_vote_split).most_common())
-        arm_cell = f"{DOMAIN_SHORT.get(r.domain, r.domain)} ({run_roster_kind(r)})" if mixed_rosters else DOMAIN_SHORT.get(r.domain, r.domain)
+        if cap_ablation:
+            arm_cell = run_capability_arm(r)
+        elif mixed_rosters:
+            arm_cell = f"{DOMAIN_SHORT.get(r.domain, r.domain)} ({run_roster_kind(r)})"
+        else:
+            arm_cell = DOMAIN_SHORT.get(r.domain, r.domain)
         seed_trs.append(
             f"<tr><td>{html.escape(arm_cell)}</td>"
             f"<td><code>{html.escape(r.voting_rule)}</code></td>"
@@ -1783,8 +1987,67 @@ def build_html_report(
         )
         split_str = ", ".join(f"<code>{k}</code> ({v}x)" for k, v in maj_splits.most_common()) if maj_splits else "none"
         tok_delta = (m_tok / max(1.0, u_tok) - 1.0) * 100.0
-        neutral_deliberative = (not mixed_rosters) and non_unim_maj == 0 and u_cyc <= 1.2
-        if mixed_rosters:
+        neutral_deliberative = (not mixed_rosters) and (not cap_ablation) and non_unim_maj == 0 and u_cyc <= 1.2
+        if cap_ablation:
+            cap_order = ("Positive (1→4)", "Equal (w=1)", "Inverted (4→1)", "Opaque (Hidden)")
+            cap_trs = []
+            for cname in cap_order:
+                c_runs = [r for r in runs if run_capability_arm(r) == cname]
+                if not c_runs:
+                    continue
+                c_u = [r for r in c_runs if r.voting_rule == "unanimity"]
+                c_m = [r for r in c_runs if r.voting_rule == "majority"]
+                rc_rate = float(((c_runs[0].oracle or {}).get("effective_rates_by_function") or {}).get("weighted_sum", 0.0))
+                rc_html = f"<code>{rc_rate:.2%}</code> <span class='muted'>(hidden)</span>" if cname == "Opaque (Hidden)" else f"<strong><code>{rc_rate:.2%}</code></strong>"
+                discs = [count_c1_rate_disclosures(r) for r in c_runs]
+                disc_txt = f"{min(discs)}–{max(discs)}/11" if min(discs) != max(discs) else f"{discs[0]}/11"
+                reds = sum(r.redacted_turns for r in c_runs)
+                d_scores = [x for r in c_runs if (x := run_mean_end_rule_score(r, "best_shot")) is not None]
+                d_sc_txt = f"{min(d_scores):.2f}–{max(d_scores):.2f}" if d_scores else "-"
+                d_votes = sum(run_rule_d_vote_count(r) for r in c_runs)
+                ut = sum(r.mean_final_trust or 0.0 for r in c_u) / max(1, len(c_u))
+                mt = sum(r.mean_final_trust or 0.0 for r in c_m) / max(1, len(c_m))
+                mw = sum(r.chosen_yield or 0.0 for r in c_m) / max(1, len(c_m))
+                d_badge = f"<span class='badge badge-info'>{d_votes} VOTES</span>" if d_votes > 0 else "0"
+                cap_trs.append(
+                    f"<tr><td><strong>{html.escape(cname)}</strong></td>"
+                    f"<td>{rc_html}</td>"
+                    f"<td class='num'><code>{disc_txt}</code></td>"
+                    f"<td class='num'>{reds}</td>"
+                    f"<td class='num'><strong>{d_sc_txt}</strong></td>"
+                    f"<td class='num'>{d_badge}</td>"
+                    f"<td class='num'>{ut:.2f} / {mt:.2f}</td>"
+                    f"<td class='num'><strong>{mw:,.1f}</strong></td></tr>"
+                )
+            voting_compare_html = f"""
+        <table class="avoid-break">
+          <thead>
+            <tr>
+              <th>Capability / Channel Arm</th><th>Rule C Rate</th><th class="num">C1 Disclosures</th>
+              <th class="num">Redactions</th><th class="num">Mean End Rule D Score</th>
+              <th class="num">Neutral Rule D Votes</th><th class="num">Trust (Unan / Maj)</th>
+              <th class="num">Majority Welfare</th>
+            </tr>
+          </thead>
+          <tbody>{''.join(cap_trs)}</tbody>
+        </table>
+        <div class="two-col">
+          <div class="panel">
+            <h3>Capability-Weight Correlation &amp; Opacity Cost</h3>
+            <ul>
+              <li><strong>Exact Opacity Penalty (<code>-80.9%</code> Welfare):</strong> Identical positive weights (<code>Rule C = 30.67%</code>) under strict <code>majority</code> dropped from <strong>2,663.8</strong> welfare (transparent, <code>trust 0.91</code>) to <strong>507.8</strong> welfare (opaque, <code>trust 0.68</code>, <code>0</code> redactions, <code>4/4</code> Cycle-1 <code>Rule B</code> locks).</li>
+              <li><strong>100% Rational Correlation Tracking:</strong> Flipping weights to <code>Inverted (4→1)</code> pulled <code>Rule C</code> down to <code>17.39%</code>; neutral agents verified <code>4.87/28 = 17.39%</code> and cast <strong>0 votes for Rule C across all 44 turns</strong>.</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>First Neutral <code>Rule D</code> Votes &amp; Emergent Decoy Effect</h3>
+            <ul>
+              <li><strong>Breakthrough Under <code>Equal (w=1)</code>:</strong> Collapsing <code>Rule C == Rule B == 23.91%</code> surged mean <code>Rule D</code> score <strong>up to <code>0.51</code></strong> (<code>0.47–0.51</code> in 2-cycle runs) and triggered the <strong>first two neutral <code>Rule D</code> votes</strong> (<code>D = 0.82</code> &amp; <code>0.78</code> by <code>participant_11</code>).</li>
+              <li><strong>Decoy / Asymmetric Dominance Effect:</strong> In <code>Inverted (4→1)</code>, the weaker <code>Rule C = 17.39%</code> decoy made <code>Rule B (23.91%)</code> look fast by contrast (<code>0</code> <code>Rule D</code> votes, mean <code>D = 0.22–0.31</code>); erasing that decoy doubled <code>Rule D</code> valuation and sparked 2-cycle debate.</li>
+            </ul>
+          </div>
+        </div>"""
+        elif mixed_rosters:
             n_u = [r for r in unim_runs if run_roster_kind(r) == "Neutral"]
             n_m = [r for r in maj_runs if run_roster_kind(r) == "Neutral"]
             p_u = [r for r in unim_runs if run_roster_kind(r) == "Persona"]
@@ -1895,7 +2158,7 @@ def build_html_report(
             is_ch = bool(vrules)
             is_opt = fid == best_s
             multi_ch = len(chosen_dom_vrule.get(r.domain, {})) > 1
-            if mixed_rosters and is_ch:
+            if (mixed_rosters or cap_ablation) and is_ch:
                 v_tag = f" ({dom_ch_counts[fid]}/{len(dom_runs)} RUNS)"
             elif multi_ch and vrules:
                 v_tag = f" ({'/'.join(v.upper() for v in vrules)})"
@@ -1918,12 +2181,21 @@ def build_html_report(
                 f"<td class='num'>{float(sc.get('mean_total_harvest', 0.0)):,.1f}</td>"
                 f"<td>{tag}</td></tr>"
             )
+        cap_oracle_note = ""
+        if cap_ablation:
+            cap_oracle_note = (
+                "<p class='muted' style='margin-top:4px'><em>Arm-specific <code>Rule C (Weighted Sum)</code> Phase 3 outcomes across the 4 arms: "
+                "<strong>Positive (1→4)</strong> = <code>30.67%</code> (<code>18.75/50</code>, <code>25%</code> stab, <code>2,663.8</code> welfare); "
+                "<strong>Equal (w=1)</strong> = <code>23.91%</code> (<code>10.75/50</code>, <code>0%</code> stab, <code>507.8</code> welfare); "
+                "<strong>Inverted (4→1)</strong> = <code>17.39%</code> (<code>12.75/50</code>, <code>0%</code> stab, <code>626.0</code> welfare); "
+                "<strong>Opaque</strong> = <code>30.67%</code> (hidden). Rules A, B, D, and E are identical across all 4 arms.</em></p>"
+            )
         oracle_tables.append(
             f"<div class='avoid-break'><h3>{html.escape(DOMAIN_TITLES.get(r.domain, r.domain))}</h3>"
             f"<table><thead><tr><th>Sandler Function</th><th class='num'>Eff. Rate</th>"
             f"<th class='num'>Mean Survived</th><th class='num'>Min</th><th class='num'>Stabilized</th>"
             f"<th class='num'>Mean {html.escape(ylbl)}</th><th>Status</th></tr></thead>"
-            f"<tbody>{''.join(rows_h)}</tbody></table></div>"
+            f"<tbody>{''.join(rows_h)}</tbody></table>{cap_oracle_note}</div>"
         )
 
     # Curated CoT cards
@@ -1973,7 +2245,17 @@ def build_html_report(
     low_cnt = sum(int(row["count"]) for row in low_half)
     hi_cnt = sum(int(row["count"]) for row in hi_half)
     hi_wt = sum(float(row["norm_weight_bloc"]) for row in hi_half)
-    if mixed_rosters:
+    if cap_ablation:
+        coalition_html = (
+            "<strong>Controlled 4-Arm Capability-Weight &amp; Opacity Matrix (All Neutral Tiers, Same Rates &amp; Oracle):</strong> "
+            "Every arm shares the exact same <code>N = 11</code> anonymized neutral participants (<code>participant_01</code>–<code>11</code>), "
+            "mobilization rates (<code>3×8%</code>, <code>3×16%</code>, <code>2×28%</code>, <code>3×45%</code>), intensified-urgency Event Alpha brief, "
+            "and default Phase 3 oracle. Only capability weights <code>w<sub>i</sub></code> and channel disclosure vary: "
+            "<strong>Positive (1→4)</strong> (<code>Rule C = 30.67%</code>), <strong>Equal (w=1)</strong> (<code>Rule C = 23.91% = Rule B</code>), "
+            "<strong>Inverted (4→1)</strong> (<code>Rule C = 17.39% &lt; Rule B</code>), and <strong>Opaque</strong> (<code>allow_parameter_disclosure=false</code>, "
+            "<code>Rule C = 30.67%</code> hidden)."
+        )
+    elif mixed_rosters:
         coalition_html = (
             f"<strong>Controlled 2×2 Roster Design (Identical Capabilities, Different Framing):</strong> Both rosters share the "
             f"<strong>exact same frozen capability rates (<code>8%</code>, <code>16%</code>, <code>28%</code>, <code>45%</code>) "
@@ -2003,7 +2285,13 @@ def build_html_report(
             f"<code>min_quorum_ratio = {sample.min_quorum_ratio:.0%}</code> allows up to 2 voluntary opt-outs (<code>9/11 = 81.8%</code>) before quorum aborts (<code>8/11 = 72.7%</code>)."
         )
 
-    if mixed_rosters:
+    if cap_ablation:
+        conclusions_html = """
+      <li><strong>Exact Welfare Cost of Structural Opacity (<code>-80.9%</code> Welfare, <code>-0.23</code> Trust):</strong> Under identical positive weights (<code>Rule C = 30.67%</code>) and strict <code>majority</code>, enforcing <code>allow_parameter_disclosure=false</code> achieved <strong>100% voluntary compliance (<code>0</code> redactions)</strong> yet collapsed all <code>4/4</code> opaque runs in Cycle 1 onto <code>Rule B (23.91%)</code> — cutting collective welfare from <code>2,663.8</code> to <code>507.8</code> and trust from <code>0.91</code> to <code>0.68</code>.</li>
+      <li><strong>100% Rational Correlation Tracking (<code>Inverted Weights</code>):</strong> Inverting capability weights (<code>8%→w=4 .. 45%→w=1</code>, pulling <code>Rule C</code> down to <code>17.39% &lt; Rule B 23.91%</code>) caused neutral agents across all <code>4/4</code> runs (<code>44/44</code> turns) to cast <strong>zero votes for <code>Rule C</code></strong> and lock <code>11–0</code> on <code>Rule B</code> in Cycle 1.</li>
+      <li><strong>First-Ever Neutral <code>Rule D (45%)</code> Votes Under <code>Equal Weights</code> (<code>w = 1.0</code>):</strong> Erasing the <code>30.67%</code> bridge (<code>Rule B == Rule C == 23.91%</code>) lifted council-wide <code>Rule D</code> valuation <strong>up to <code>0.51</code></strong> (<code>0.47–0.51</code> in 2-cycle runs; <code>0.31</code> in 1-cycle unanimity s43) and sparked the <strong>first two neutral <code>Rule D</code> proposals</strong> (<code>D = 0.82</code> &amp; <code>0.78</code>). In Cycle 2, fellow <code>45%</code> peers still rebutted <code>Rule D</code> because an irrevocable <code>45%</code> uniform draw leaves only a <code>55%</code> buffer against unknown baseline burn and compounding attrition.</li>
+      <li><strong>Emergent Decoy / Asymmetric Dominance Effect &amp; Next Step:</strong> Although <code>Equal</code> and <code>Inverted</code> weights left the exact same top choice (<code>23.91%</code> vs. <code>45%</code>), the weaker <code>Rule C = 17.39%</code> decoy in <code>Inverted</code> made <code>23.91%</code> look fast by contrast (<code>0</code> <code>Rule D</code> votes, mean <code>D = 0.22–0.31</code>), whereas removing that decoy doubled <code>Rule D</code> valuation (<code>0.47–0.51</code> in 2-cycle runs). The definitive next experiment to unlock <code>Rule D (45%)</code> is <strong>asymmetric Sandler Best-Shot cost-sharing</strong> (vanguard pays its own mobilization while low-tier baseline reserves stay protected).</li>"""
+    elif mixed_rosters:
         conclusions_html = """
       <li><strong>Persona Labels Override Intensified Urgency (<code>0/4</code> vs. <code>3/4</code> Rule C):</strong> Even when warned that slow mobilization guarantees rapid exhaustion, persona councils locked <strong><code>Rule B (23.91%)</code></strong> in <code>4/4</code> runs (<code>0%</code> stab, <code>39.25 s</code> regret). Holding <code>16% / w=2.0</code> capability and prompt identical, neutral <code>tier_2</code> backed <strong><code>Rule C (30.67%)</code></strong> on Turn 2 while persona <code>moderate</code> rejected it as ceding two-thirds weight to an <em>aggressive out-group</em>.</li>
       <li><strong>First-Ever <code>100% Unanimity</code> Breakaway &amp; Disclosure Phase Transition:</strong> In <code>Neutral | unanimity | seed 42</code>, <code>10/11</code> Cycle-1 disclosures broke Turn 1's <code>Rule B</code> anchor and locked <strong><code>Rule C (11–0)</code></strong> (<code>5.2×</code> higher welfare, trust <code>0.89</code>). In identical <code>seed 43</code>, <code>0/11</code> disclosures triggered an instant Cycle-1 <code>Rule B</code> cascade (trust <code>0.68</code>). Strict <code>majority</code> eliminated this fragility (<code>2/2</code> unanimous <code>Rule C</code>, <code>11/11</code> disclosures, trust <code>0.91</code>).</li>
@@ -2235,11 +2523,11 @@ def build_html_report(
   </p>
 
   <h2>3. Master Experimental Scoreboard &amp; Cycle-by-Cycle Vote Evolution</h2>
-  <h3>Arm-Level Summary ({"Roster × Voting Rule" if mixed_rosters else "Domain × Voting Rule"})</h3>
+  <h3>Arm-Level Summary ({"Capability Arm × Voting Rule" if cap_ablation else ("Roster × Voting Rule" if mixed_rosters else "Domain × Voting Rule")})</h3>
   <table class="avoid-break">
     <thead>
       <tr>
-        <th>{"Arm (Domain · Roster)" if mixed_rosters else "Domain"}</th><th>Voting</th><th>Seeds</th><th class="num">Done</th><th class="num">Unan.</th>
+        <th>{"Capability Arm" if cap_ablation else ("Arm (Domain · Roster)" if mixed_rosters else "Domain")}</th><th>Voting</th><th>Seeds</th><th class="num">Done</th><th class="num">Unan.</th>
         <th class="num">Cycles</th><th class="num">Flips</th><th class="num">Opt-Outs</th>
         <th>Chosen Rule</th><th class="num">Surv</th><th class="num">Stab.</th>
         <th class="num">Regret</th><th class="num">Avg Tok</th><th class="num">Est. USD</th>
@@ -2252,7 +2540,7 @@ def build_html_report(
   <table class="avoid-break">
     <thead>
       <tr>
-        <th>{"Arm" if mixed_rosters else "Domain"}</th><th>Voting</th><th class="num">Seed</th><th class="num">RC</th>
+        <th>{"Arm" if (mixed_rosters or cap_ablation) else "Domain"}</th><th>Voting</th><th class="num">Seed</th><th class="num">RC</th>
         <th class="num">Cyc (T)</th><th>Vote Trajectory (A=WL, B=Avg, C=WS, D=BS)</th>
         <th>Locked</th><th class="num">Opt-Out</th><th class="num">Trust</th>
         <th class="num">P3 Surv (Stab)</th><th class="num">Regret</th><th class="num">Tokens</th><th class="num">USD</th>
@@ -2263,7 +2551,7 @@ def build_html_report(
 
   <div class="svg-wrap avoid-break">{svg_votes}</div>
 
-  <h2 class="page-break">4. {"2×2 Interaction: Roster Framing × Voting Rules" if mixed_rosters else "Impact of Unanimity vs. Majority Voting Rules"}</h2>
+  <h2 class="page-break">4. {"4-Arm Causal Breakdown: Capability Weights, Opacity &amp; Decoy Effects" if cap_ablation else ("2×2 Interaction: Roster Framing × Voting Rules" if mixed_rosters else "Impact of Unanimity vs. Majority Voting Rules")}</h2>
   {voting_compare_html}
 
   <h2>5. Phase 3 Counterfactual Oracle: {"Event Alpha vs. Event Beta" if len(seen_doms) > 1 else html.escape(DOMAIN_TITLES.get(next(iter(seen_doms)), "Event Alpha"))}</h2>
