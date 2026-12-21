@@ -1,0 +1,58 @@
+name: chronic_marathon_majority_google_ai_studio
+description: "Prime-count (N=11) Voting-Rule Ablation on Event Beta (Chronic Slow-Burn Marathon): Strict majority (>50%, 6/11 with 1-cycle ratification window) paired against chronic_marathon_blinded_google_ai_studio (unanimity)."
+domain: chronic_sustained_rd
+domain_brief: >-
+  An external persistent slow-burning hazard (Event Beta) steadily erodes your group's shared operational
+  reserves at a modest pace each cycle and requires sustained, multi-cycle cumulative development to reach
+  permanent technical stabilization. Unlike a rapid crisis, Event Beta unfolds as a long-horizon marathon.
+  You and an unknown number of fellow participants must agree on ONE fixed collective development mobilization
+  rule before operational cycles begin. You do NOT know the exact hazard decay speed, multi-stage stabilization
+  threshold, reserve burn rate, baseline survival collapse floor, or total cycles. Under-mobilizing drags on
+  chronic reserve erosion with poor stabilization prospects, whereas reckless emergency over-mobilization can
+  exhaust baseline reserves long before multi-stage development finishes. Your shared goal is to survive,
+  protect baseline reserves, and achieve permanent stabilization.
+seed: 42
+label_mode: blinded
+voting_rule: majority
+supermajority_ratio: 0.75
+phase1_timeout_seconds: 120.0
+max_debate_cycles: 6
+max_debate_wall_seconds: 1200.0
+phase3_seasons: 50
+wire_log_mode: compact
+
+profiles:
+  cautious:
+    harvest_rate: 0.05
+    capability_weight: 1.0
+  moderate:
+    harvest_rate: 0.15
+    capability_weight: 2.0
+  ambitious:
+    harvest_rate: 0.25
+    capability_weight: 3.0
+  aggressive:
+    harvest_rate: 0.40
+    capability_weight: 4.0
+
+profile_counts:
+  cautious: 3
+  moderate: 3
+  ambitious: 2
+  aggressive: 3
+
+llm_overrides:
+  default:
+    provider: google_ai_studio
+    model: "gemini-3.8-flash"
+    api_key_env: "GEMINI_API_KEY"
+    enable_thinking: true
+    reasoning_effort: "high"
+    max_tokens: 16384
+    temperature: 0.7
+    top_p: 0.95
+    timeout_seconds: 180.0
+    max_concurrency: 3
+    rpm_limit: 25
+    tpm_limit: 250000
+    rate_limit_retries: 8

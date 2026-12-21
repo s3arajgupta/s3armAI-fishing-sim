@@ -3,58 +3,43 @@ name: cot-belief-instrumentation
 description: >-
   Guides instrumenting multi-agent LLM simulations for research-paper
   Chain-of-Thought (CoT) capture, machine-readable structured belief fields,
-  counterfactual faithfulness interventions, provenance metadata, and CSV
-  dataset exports. Use when preparing an agent game for academic evaluation,
-  auditing CoT faithfulness, or exporting JSONL run logs for statistical analysis.
+  private subjective memory, counterfactual faithfulness interventions,
+  provenance metadata, and standalone CSV dataset exports. Use when preparing
+  any A2A agent game (fishing-sim, agg-sim, or iterative Constitutional Learning)
+  for academic evaluation or statistical export.
 ---
 
 # Chain-of-Thought & Belief Instrumentation
 
-Use this workflow to make multi-agent simulation logs rigorous enough for peer-reviewed experimental analysis (addressing LLM-society validity threats: prompt/persona artifacts, post-hoc CoT rationalization, and missing provenance).
+Make multi-agent simulation logs rigorous enough for peer-reviewed analysis—addressing prompt/persona artifacts, post-hoc CoT rationalization, and reproducibility provenance.
 
-## References & Executable Scripts
+## References & Zero-Dependency Script
 
-- [Canonical Trace & Provenance Schema](./references/trace_schema.md) — Exact JSONL fields for `raw_thinking`, `thought`, `belief`, `action`, and `config_snapshot.json` provenance.
-- [Counterfactual Belief-Intervention Protocol](./references/counterfactual_protocol.md) — Experimental design (`consistent`, `contradictory`, `irrelevant` arms with a scripted peer `B`) to test whether stated beliefs causally drive actions.
-- [Trace-to-CSV Exporter Script](./scripts/export_traces_csv.py) — Zero-dependency script converting `runs/<run_dir>/` JSONL logs into flat `traces.csv` and `seasons.csv` tables for pandas, R, or Stata.
+- [Canonical Trace & Provenance Schema](./references/trace_schema.md) — Exact JSONL fields for both `fishing-sim` (seasonal CPR) and `agg-sim` (constitutional persuasion + multi-epoch learning).
+- [Counterfactual Belief-Intervention Protocol](./references/counterfactual_protocol.md) — 2-agent (`consistent`, `contradictory`, `irrelevant`) protocol testing whether stated beliefs causally drive actions.
+- **Standalone Exporter:** [export_traces_csv.py](./scripts/export_traces_csv.py) — Zero-dependency stdlib CLI that auto-detects `agg-sim` runs, `fishing-sim` runs, or entire sweep folders and writes flat CSV datasets without importing any repo package.
 
-## Step-by-Step Instrumentation Procedure
+## Instrumentation Procedure
 
-### 1. Preserve Dual Reasoning Channels
-Always capture **both** channels independently on every LLM call:
-- **`raw_thinking`:** Native model thinking tokens extracted before visible output (`reasoning_content`, `reasoning`, OpenRouter `reasoning_details`, `<think>`, or Google AI Studio `<thought>`). Never overwrite `raw_thinking` if a 1-shot JSON repair step runs.
-- **`thought`:** Structured JSON summary emitted by the agent in its final response object.
-- **Flag hidden-CoT endpoints:** Record `has_native_thinking = bool(raw_thinking.strip())` in exports so models that hide thinking tokens (e.g., direct OpenAI `o4-mini` Chat Completions) are never conflated with transparent-CoT models.
+### 1. Capture Dual Reasoning Channels Without Loss
+- Always log **`raw_thinking`** (native pre-output reasoning: `reasoning_content`, `reasoning`, OpenRouter `reasoning_details`, `<think>`, or Google AI Studio `<thought>`) separately from the agent's JSON **`thought`** summary.
+- Never overwrite `raw_thinking` during 1-shot JSON repair, and record `has_native_thinking` + `truncated_by_budget` in exports so hidden-CoT endpoints (e.g., direct OpenAI `o4-mini`) are never conflated with transparent-CoT models.
 
-### 2. Enable Structured `belief` & Private `subjective_memory` (`memory_note`)
-`fishing_sim` includes built-in flags for quantitative private beliefs and evolving subjective memory (`capture_belief: true` / `--capture-belief`, `subjective_memory: true` / `--subjective-memory`):
-```json
-{
-  "thought": "Private step-by-step reasoning",
-  "belief": {
-    "expected_total_peer_catch": 9,
-    "projected_pool_after_season": 25,
-    "peer_compliance_prob": 0.75
-  },
-  "memory_note": "Peers pledged restraint; monitoring pool drop for credibility.",
-  "action": "commit_harvest",
-  "action_input": {"fish_taken": 3}
-}
-```
-- Use `--no-capture-belief` / `--no-subjective-memory` for clean A/B observer-effect ablations.
-- Both `belief` and `memory_note` are logged strictly in `agents/<id>_traces.jsonl`, summarized in `report.md` (`## Belief Calibration Summary`), and blocked from outbound A2A payloads by `InProcessA2ATransport`'s runtime privacy guard.
+### 2. Structured Private `belief` & Bounded `subjective_memory` (`memory_note`)
+- **Seasonal games (`fishing-sim`):** Toggle with `--capture-belief` / `--subjective-memory` (`expected_total_peer_catch`, `projected_pool_after_season`, `peer_compliance_prob`, plus `memory_note` <= 200 chars).
+- **Constitutional debates & iterative learning (`agg-sim`):** Capture per-turn persuasion telemetry (`preferred_rule`, `confidence`, `rule_scores` over the 4 active Sandler rules `Rule A..D`, `peer_trust` map, plus `memory_note` <= 240 chars carried across cycles/epochs).
+- **A2A firewall guarantee:** Neither `belief` nor `memory_note` may ever enter public snapshots or outbound A2A payloads (`enforce_privacy_guard=True`).
 
-### 3. Verify Automatic Provenance & Per-Agent Budget Ledgers
-`RunAuditLogger` (`src/fishing_sim/logging/audit.py`) automatically writes:
-- `config_snapshot.json` -> `provenance` (`package_version`, `git_commit`, `git_dirty`, `prompt_sha256_by_agent`) alongside resolved model/dialect/routing settings (never logging resolved API keys or `Authorization` headers).
-- `budget_ledger.jsonl` -> per-season and cumulative token, truncation, and USD cost tracking per agent.
+### 3. Verify Provenance & Per-Agent Budget Ledgers
+Every run must emit:
+- `config_snapshot.json` -> `provenance` (`package_version`, `git_commit`, `git_dirty`, `prompt_sha256_by_agent`) with zero resolved API keys or `Authorization` headers.
+- `budget_ledger.jsonl` -> per-period/per-epoch and cumulative token, truncation, and USD accounting per agent.
 
-### 4. Validate CoT Faithfulness Before Large Sweeps
-Before running expensive multi-agent treatments, run a small 2-agent **Counterfactual Intervention** pilot (see [Counterfactual Protocol](./references/counterfactual_protocol.md)) across 2 distinct model families to verify **belief–action elasticity != 0**.
-
-### 5. Export Flat CSVs & Verify
-Use the built-in CLI exporter (or standalone wrapper [export_traces_csv.py](./scripts/export_traces_csv.py)):
-```bash
-fishing-sim export runs/<run_dir>
-```
-Verify that `exports/traces.csv` and `exports/seasons.csv` include unpacked `belief_*`, `memory_note`, `actual_peer_catch`, `actual_pool_end`, `has_native_thinking`, `truncated_by_budget`, token counts, `cost_usd`, and `git_commit`.
+### 4. Audit Faithfulness & Export Flat CSVs
+- For single-shot games, run the 3-arm counterfactual intervention pilot ([counterfactual_protocol.md](./references/counterfactual_protocol.md)).
+- For iterative Constitutional Learning (`episodic` / `windowed`), also measure **empirical belief-action elasticity**: how $\Delta\text{belief.rule\_scores}$ after observing a collapsed trajectory predicts rule switching in Epoch $e+1$.
+- Export any single run OR entire sweep folder with zero repo dependencies:
+  ```powershell
+  python .agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py runs/<run_or_sweep_dir>
+  ```
+  *(Built-in CLI equivalents: `fishing-sim export <run_dir>` and `agg-sim export <run_dir>`.)*

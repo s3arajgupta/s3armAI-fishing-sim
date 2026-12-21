@@ -1,7 +1,9 @@
 # Plan: Isolated LLM-Powered Multi-Agent Fishing Simulation (NVIDIA NIM + A2A)
 
-> **Status:** Implemented & verified (in-process CLI simulation complete; Docker/k3s stateless deployment deferred to a later phase).  
-> **Primary Target:** Independent **NVIDIA NIM (`nvidia/nemotron-3.5-lightning-30b-a3b`, reasoning ON)** agents over **in-process A2A isolation**, competing over a **static-capacity integer fish pool (`S0=32, K=32`)** with **`min_survival_catch=1` starvation**, and running via a **CLI season loop** with deep **ReAct + Chain-of-Thought (CoT)** logging.
+> **Historical Archive Note:** This document preserves the original Phase 1–4 `fishing-sim` design specification (NVIDIA NIM pilot, 23 initial tests). The repository has since expanded to multi-provider cloud endpoints (Google AI Studio, OpenRouter, Brev/vLLM), structured beliefs & subjective memory, parallel sweeps, **55 offline tests**, and the sibling **`agg-sim` Constitutional Aggregation Lab**.  
+> For current live documentation, see [README.md](../README.md), [src/fishing_sim/FISHING_SIM_CODEBASE_GUIDE.md](../src/fishing_sim/FISHING_SIM_CODEBASE_GUIDE.md), [src/agg_sim/CODEBASE_GUIDE.md](../src/agg_sim/CODEBASE_GUIDE.md), and [NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md](./NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md).
+
+> **Original Phase 1–4 Target:** Independent **NVIDIA NIM (`nvidia/nemotron-3.5-lightning-30b-a3b`, reasoning ON)** agents over **in-process A2A isolation**, competing over a **static-capacity integer fish pool (`S0=32, K=32`)** with **`min_survival_catch=1` starvation**, and running via a **CLI season loop** with deep **ReAct + Chain-of-Thought (CoT)** logging.
 
 ---
 
@@ -221,7 +223,6 @@ Every CLI run writes a complete, audit-ready log bundle:
 s3armAI-sandbox-agents/
 ├── .env.example                          # NVIDIA_API_KEY_1..4, NVIDIA_API_KEY, LOCAL_LLM_BASE_URL
 ├── README.md                             # Quickstart & custom workflow authoring guide
-├── LOCAL_14B_SETUP.md                    # Optional local Ollama 14B setup notes
 ├── pyproject.toml
 ├── configs/
 │   ├── agents/                           # Cloud NVIDIA NIM agent workflow.yaml files (fisher_1..4)

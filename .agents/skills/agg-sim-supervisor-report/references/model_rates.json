@@ -1,0 +1,42 @@
+{
+  "_notes": "Reference standard-tier USD pricing per 1M tokens. Always verify current provider pricing or override via --rates-json / --rate before final publication.",
+  "_as_of": "2026-12-16",
+  "models": {
+    "gemini-3.8-flash": {
+      "input_per_1m": 0.75,
+      "output_per_1m": 3.75,
+      "thinking_billed_as_output": true,
+      "note": "Google AI Studio standard tier promo through 2026-12-31 ($1.50/$7.50 from 2027-01-01); thinking tokens billed at output rate."
+    },
+    "gemini-3.5-flash-lite": {
+      "input_per_1m": 0.30,
+      "output_per_1m": 2.50,
+      "thinking_billed_as_output": true,
+      "note": "Google AI Studio standard tier; thinking tokens billed at output rate."
+    },
+    "gemini-4-hydrogen": {
+      "input_per_1m": 1.50,
+      "output_per_1m": 7.50,
+      "thinking_billed_as_output": true,
+      "note": "Google AI Studio standard tier; thinking tokens billed at output rate."
+    },
+    "gemini-2.5-flash": {
+      "input_per_1m": 0.30,
+      "output_per_1m": 2.50,
+      "thinking_billed_as_output": true,
+      "note": "Google AI Studio standard tier; thinking tokens billed at output rate."
+    },
+    "deepseek/deepseek-r1-0528": {
+      "input_per_1m": 0.50,
+      "output_per_1m": 2.15,
+      "thinking_billed_as_output": true,
+      "note": "OpenRouter reference; exact usage.cost is also captured directly when returned."
+    },
+    "nvidia/nemotron-3.5-lightning-30b-a3b": {
+      "input_per_1m": 0.00,
+      "output_per_1m": 0.00,
+      "thinking_billed_as_output": false,
+      "note": "NVIDIA NIM developer free credits / self-hosted pricing varies by deployment."
+    }
+  }
+}

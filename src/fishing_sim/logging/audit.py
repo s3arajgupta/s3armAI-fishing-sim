@@ -16,6 +16,33 @@ from fishing_sim.config.workflow_loader import ScenarioConfig
 from fishing_sim.env.pool import SeasonResolution
 
 
+def append_jsonl(path: Path, record: dict[str, Any]) -> None:
+    """Append a single UTF-8 JSON object line to `path`, creating parent folders if needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    """Read a UTF-8 JSONL file into a list of dicts (returns empty list if missing)."""
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def write_csv_rows(path: Path, rows: list[dict[str, Any]], fieldnames: list[str]) -> None:
+    """Write a flat UTF-8 CSV file with exact column order, ignoring extra dict keys."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    return read_jsonl(path)
+
+
 def sha256_text(text: str) -> str:
     """Return full lowercase SHA-256 hex digest of UTF-8 text."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -523,12 +550,6 @@ def format_trace_inspection(
     return "\n\n".join(chunks) if chunks else "No matching traces found."
 
 
-def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
 def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) -> tuple[Path, Path | None]:
     """Export a completed run directory's JSONL traces and seasons to flat CSV files."""
     resolved_run = Path(run_dir).resolve()
@@ -665,10 +686,7 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
         "latency_ms",
         "cost_usd",
     ]
-    with traces_csv.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=trace_fields)
-        writer.writeheader()
-        writer.writerows(trace_rows)
+    write_csv_rows(traces_csv, trace_rows, trace_fields)
 
     seasons_csv: Path | None = None
     if seasons_path.is_file():
@@ -712,9 +730,6 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
             "requested_json",
             "actual_json",
         ]
-        with seasons_csv.open("w", encoding="utf-8", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=season_fields)
-            writer.writeheader()
-            writer.writerows(season_rows)
+        write_csv_rows(seasons_csv, season_rows, season_fields)
 
     return traces_csv, seasons_csv

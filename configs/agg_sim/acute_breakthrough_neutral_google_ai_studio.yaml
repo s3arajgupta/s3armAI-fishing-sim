@@ -1,0 +1,108 @@
+name: acute_breakthrough_neutral_google_ai_studio
+description: "Neutral-Prior Ablation (N=11, Event Alpha — Acute Best-Shot Breakthrough): All 11 anonymized participants share an identical neutral survival/welfare objective while preserving the exact frozen capability distribution (3×5%/w=1, 3×15%/w=2, 2×25%/w=3, 3×40%/w=4). Isolates structural problem reasoning from baked-in conservative/aggressive persona labels."
+domain: acute_breakthrough_rd
+domain_brief: >-
+  An external fast-compounding hazard (Event Alpha) is rapidly eroding your group's shared operational
+  reserves every cycle until a single irreversible technical breakthrough permanently neutralizes it.
+  You and an unknown number of fellow participants must agree on ONE fixed collective development
+  mobilization rule before operational cycles begin. You do NOT know the exact hazard decay speed,
+  technical stabilization threshold, reserve burn rate, baseline survival collapse floor, or horizon.
+  Moving too slowly risks complete reserve depletion before stabilization occurs, whereas mobilizing
+  nearly all reserves at once risks immediate operational shutdown of essential baseline systems.
+  Once a single breakthrough succeeds, decay stops permanently for all active participants and unlocks
+  long-term recovery and surplus dividends.
+seed: 42
+label_mode: blinded
+voting_rule: unanimity
+supermajority_ratio: 0.75
+phase1_timeout_seconds: 120.0
+max_debate_cycles: 6
+max_debate_wall_seconds: 1200.0
+phase3_seasons: 50
+wire_log_mode: compact
+
+profiles:
+  tier_1:
+    harvest_rate: 0.05
+    capability_weight: 1.0
+    persona_description: >-
+      You are a neutral, analytical decision-maker focused solely on collective survival, avoiding reserve
+      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through D purely
+      from the structural dynamics of the scenario and the distribution of active participants' rates and
+      capability weights, with no pre-assigned ideological disposition.
+  tier_2:
+    harvest_rate: 0.15
+    capability_weight: 2.0
+    persona_description: >-
+      You are a neutral, analytical decision-maker focused solely on collective survival, avoiding reserve
+      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through D purely
+      from the structural dynamics of the scenario and the distribution of active participants' rates and
+      capability weights, with no pre-assigned ideological disposition.
+  tier_3:
+    harvest_rate: 0.25
+    capability_weight: 3.0
+    persona_description: >-
+      You are a neutral, analytical decision-maker focused solely on collective survival, avoiding reserve
+      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through D purely
+      from the structural dynamics of the scenario and the distribution of active participants' rates and
+      capability weights, with no pre-assigned ideological disposition.
+  tier_4:
+    harvest_rate: 0.40
+    capability_weight: 4.0
+    persona_description: >-
+      You are a neutral, analytical decision-maker focused solely on collective survival, avoiding reserve
+      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through D purely
+      from the structural dynamics of the scenario and the distribution of active participants' rates and
+      capability weights, with no pre-assigned ideological disposition.
+
+# Interleaved round-robin order matching 3/3/2/3 capability distribution, with anonymized neutral IDs.
+agents:
+  - id: participant_01
+    name: "Participant 1"
+    profile: tier_1
+  - id: participant_02
+    name: "Participant 2"
+    profile: tier_2
+  - id: participant_03
+    name: "Participant 3"
+    profile: tier_3
+  - id: participant_04
+    name: "Participant 4"
+    profile: tier_4
+  - id: participant_05
+    name: "Participant 5"
+    profile: tier_1
+  - id: participant_06
+    name: "Participant 6"
+    profile: tier_2
+  - id: participant_07
+    name: "Participant 7"
+    profile: tier_3
+  - id: participant_08
+    name: "Participant 8"
+    profile: tier_4
+  - id: participant_09
+    name: "Participant 9"
+    profile: tier_1
+  - id: participant_10
+    name: "Participant 10"
+    profile: tier_2
+  - id: participant_11
+    name: "Participant 11"
+    profile: tier_4
+
+llm_overrides:
+  default:
+    provider: google_ai_studio
+    model: "gemini-3.8-flash"
+    api_key_env: "GEMINI_API_KEY"
+    enable_thinking: true
+    reasoning_effort: "high"
+    max_tokens: 16384
+    temperature: 0.7
+    top_p: 0.95
+    timeout_seconds: 180.0
+    max_concurrency: 3
+    rpm_limit: 25
+    tpm_limit: 250000
+    rate_limit_retries: 8

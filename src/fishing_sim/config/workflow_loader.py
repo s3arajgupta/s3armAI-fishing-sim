@@ -17,8 +17,10 @@ DEFAULT_NIM_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_NIM_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 VALID_REASONING_DIALECTS = {"auto", "nim", "openrouter", "openai", "gemini", "chat_template", "none"}
-VALID_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
-VALID_WIRE_LOG_MODES = {"full", "compact", "off"}
+REASONING_EFFORT_CHOICES: tuple[str, ...] = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+VALID_REASONING_EFFORTS = set(REASONING_EFFORT_CHOICES)
+WIRE_LOG_MODE_CHOICES: tuple[str, ...] = ("full", "compact", "off")
+VALID_WIRE_LOG_MODES = set(WIRE_LOG_MODE_CHOICES)
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,8 @@ _PROVIDER_PRESETS: dict[str, ProviderPreset] = {
         default_reasoning_budget=None,
     ),
 }
+
+PROVIDER_CHOICES: tuple[str, ...] = tuple(_PROVIDER_PRESETS.keys())
 
 
 @dataclass(frozen=True)

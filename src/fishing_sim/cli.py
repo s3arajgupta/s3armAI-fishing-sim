@@ -10,15 +10,38 @@ import sys
 from typing import Any
 from collections.abc import Sequence
 
-from fishing_sim.config.workflow_loader import load_dotenv_file, load_scenario
+from fishing_sim.config.workflow_loader import (
+    PROVIDER_CHOICES,
+    REASONING_EFFORT_CHOICES,
+    WIRE_LOG_MODE_CHOICES,
+    load_dotenv_file,
+    load_scenario,
+)
 from fishing_sim.logging.audit import export_run_to_csv, format_trace_inspection
 from fishing_sim.sim.runner import SimulationRunner
 from fishing_sim.sim.sweep import SweepCell, apply_pool_overrides, run_sweep
 
 
-_PROVIDER_CHOICES = ["nvidia_nim", "openrouter", "openai", "google_ai_studio", "vllm", "openai_compatible", "mock"]
-_EFFORT_CHOICES = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-_WIRE_MODES = ["full", "compact", "off"]
+def add_shared_llm_args(cmd: argparse.ArgumentParser) -> None:
+    """Register shared provider, model, reasoning, and RPM/TPM rate-limit CLI overrides."""
+    cmd.add_argument("--provider", choices=PROVIDER_CHOICES, default=None, help="Override LLM provider across agents")
+    cmd.add_argument("--model", default=None, help="Override LLM model ID across agents")
+    cmd.add_argument("--base-url", default=None, help="Override LLM base_url across agents (e.g. Brev/vLLM)")
+    cmd.add_argument("--reasoning-effort", choices=REASONING_EFFORT_CHOICES, default=None, help="Override reasoning_effort")
+    cmd.add_argument("--reasoning-budget", type=int, default=None, help="Override reasoning_budget tokens")
+    cmd.add_argument("--max-tokens", type=int, default=None, help="Override max_tokens output+thinking cap")
+    cmd.add_argument("--rpm-limit", type=float, default=None, help="Override adaptive requests-per-minute rate limit")
+    cmd.add_argument("--tpm-limit", type=int, default=None, help="Override adaptive tokens-per-minute rate limit")
+
+
+def collect_llm_override(args: argparse.Namespace) -> dict[str, Any]:
+    """Extract non-None LLM override CLI arguments into a config dict."""
+    out: dict[str, Any] = {}
+    for key in ("model", "base_url", "reasoning_effort", "reasoning_budget", "max_tokens", "rpm_limit", "tpm_limit"):
+        val = getattr(args, key, None)
+        if val is not None:
+            out[key] = val
+    return out
 
 
 def _add_common_llm_and_governance_args(cmd: argparse.ArgumentParser) -> None:
@@ -32,14 +55,7 @@ def _add_common_llm_and_governance_args(cmd: argparse.ArgumentParser) -> None:
         default=None,
         help="Override carrying capacity (K); scales initial_stock to K too unless --pool is set",
     )
-    cmd.add_argument("--provider", choices=_PROVIDER_CHOICES, default=None, help="Override LLM provider across agents")
-    cmd.add_argument("--model", default=None, help="Override LLM model ID across agents")
-    cmd.add_argument("--base-url", default=None, help="Override LLM base_url across agents (e.g. Brev/vLLM)")
-    cmd.add_argument("--reasoning-effort", choices=_EFFORT_CHOICES, default=None, help="Override reasoning_effort")
-    cmd.add_argument("--reasoning-budget", type=int, default=None, help="Override reasoning_budget tokens")
-    cmd.add_argument("--max-tokens", type=int, default=None, help="Override max_tokens output+thinking cap")
-    cmd.add_argument("--rpm-limit", type=float, default=None, help="Override adaptive requests-per-minute rate limit")
-    cmd.add_argument("--tpm-limit", type=int, default=None, help="Override adaptive tokens-per-minute rate limit")
+    add_shared_llm_args(cmd)
     cmd.add_argument(
         "--capture-belief",
         action=argparse.BooleanOptionalAction,
@@ -52,7 +68,7 @@ def _add_common_llm_and_governance_args(cmd: argparse.ArgumentParser) -> None:
         default=None,
         help="Persist private evolving memory_note hypotheses and forecast-vs-outcome feedback across seasons",
     )
-    cmd.add_argument("--wire-log-mode", choices=_WIRE_MODES, default=None, help="A2A wire logging verbosity (full|compact|off)")
+    cmd.add_argument("--wire-log-mode", choices=WIRE_LOG_MODE_CHOICES, default=None, help="A2A wire logging verbosity (full|compact|off)")
     cmd.add_argument(
         "--max-cost-usd",
         type=float,
@@ -131,23 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _collect_llm_override(args: argparse.Namespace) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    if args.model is not None:
-        out["model"] = args.model
-    if args.base_url is not None:
-        out["base_url"] = args.base_url
-    if args.reasoning_effort is not None:
-        out["reasoning_effort"] = args.reasoning_effort
-    if args.reasoning_budget is not None:
-        out["reasoning_budget"] = args.reasoning_budget
-    if args.max_tokens is not None:
-        out["max_tokens"] = args.max_tokens
-    if args.rpm_limit is not None:
-        out["rpm_limit"] = args.rpm_limit
-    if args.tpm_limit is not None:
-        out["tpm_limit"] = args.tpm_limit
-    return out
+_collect_llm_override = collect_llm_override
 
 
 def _collect_scenario_overrides(args: argparse.Namespace) -> dict[str, Any]:

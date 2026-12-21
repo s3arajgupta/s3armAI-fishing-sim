@@ -1,6 +1,6 @@
 {
   "_notes": "Reference standard-tier USD pricing per 1M tokens. Always verify current provider pricing or override via --rates-json / --rate before final publication.",
-  "_as_of": "2026-12-13",
+  "_as_of": "2026-12-16",
   "models": {
     "gemini-3.8-flash": {
       "input_per_1m": 0.75,

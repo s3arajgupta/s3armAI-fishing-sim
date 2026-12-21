@@ -12,6 +12,7 @@ from typing import Any
 from fishing_sim.config.workflow_loader import load_scenario
 from fishing_sim.env.pool import PoolConfig
 from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
+from fishing_sim.logging.audit import append_jsonl, read_jsonl
 from fishing_sim.sim.runner import SimulationRunner
 
 
@@ -51,13 +52,7 @@ def _load_manifest_progress(manifest_path: Path) -> tuple[set[str], int, float, 
     spent_tokens = 0
     spent_cost = 0.0
     has_cost = False
-    if not manifest_path.is_file():
-        return completed, spent_tokens, spent_cost, has_cost
-
-    for line in manifest_path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        row = json.loads(line)
+    for row in read_jsonl(manifest_path):
         if row.get("status") == "completed":
             completed.add(str(row["cell_id"]))
         spent_tokens += int(row.get("total_tokens") or 0)
@@ -65,12 +60,6 @@ def _load_manifest_progress(manifest_path: Path) -> tuple[set[str], int, float, 
             spent_cost += float(row["cost_usd"])
             has_cost = True
     return completed, spent_tokens, spent_cost, has_cost
-
-
-def _append_jsonl(path: Path, row: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 async def run_sweep(
@@ -118,7 +107,7 @@ async def run_sweep(
                         "cumulative_sweep_tokens": spent_tokens,
                         "cumulative_sweep_cost_usd": round(spent_cost, 6) if has_cost else None,
                     }
-                    _append_jsonl(manifest_path, row)
+                    append_jsonl(manifest_path, row)
                     new_rows.append(row)
                     return
 
@@ -192,17 +181,13 @@ async def run_sweep(
                     "cumulative_sweep_cost_usd": round(spent_cost, 6) if has_cost else None,
                 }
 
-            _append_jsonl(manifest_path, row)
+            append_jsonl(manifest_path, row)
             new_rows.append(row)
 
     await asyncio.gather(*(_run_one(cell) for cell in cells))
 
     # Build aggregate sweep_summary.json across the entire manifest (including resumed runs).
-    all_rows = [
-        json.loads(line)
-        for line in manifest_path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ] if manifest_path.is_file() else []
+    all_rows = read_jsonl(manifest_path)
     status_counts: dict[str, int] = {}
     per_agent_sweep: dict[str, dict[str, Any]] = {}
     total_sweep_tokens = 0
