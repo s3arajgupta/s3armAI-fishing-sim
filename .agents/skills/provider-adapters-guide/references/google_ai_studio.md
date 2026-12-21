@@ -39,7 +39,7 @@ Our `gemini` dialect (`_apply_gemini_reasoning` in `src/fishing_sim/llm/openai_c
 fishing-sim run --scenario configs/scenarios/cpr64_neutral_google_ai_studio.yaml `
   --model gemini-3.8-flash --reasoning-effort high
 
-# Constitutional Aggregation (N=11):
+# Constitutional Aggregation (default N=11, or pass --num-agents 7):
 agg-sim run --scenario configs/agg_sim/acute_deadly_neutral_google_ai_studio.yaml `
-  --model gemini-4-hydrogen --reasoning-effort high --rpm-limit 12
+  --num-agents 7 --model gemini-4-hydrogen --reasoning-effort high --rpm-limit 12
 ```

@@ -18,10 +18,11 @@ Offline 24-hour Batch APIs cannot execute sequential multi-round or multi-epoch 
 - **Seed sizing:**
   - `2` seeds (`42, 43`): Minimum pilot to catch first-mover path dependence and disclosure phase transitions (e.g., `0/11` vs `10/11` C1 disclosures on identical scenarios!).
   - `5–10+` seeds across `>= 2` model families: Required for publication-grade statistical inference.
-- **Empirical token reference (`gemini-4-hydrogen`, `N=11`):**
-  - 1-cycle lock (`11` calls): `~60k–75k` tokens (`~$0.14–$0.25` logged USD).
-  - 2-cycle debate (`22` calls): `~130k–155k` tokens (`~$0.33–$0.43` logged USD).
-  - Iterative Constitutional Learning (`E = 3–5` epochs): budget `~400k–750k` tokens/cell (`~$1.00–$2.00` logged USD) and always checkpoint between epochs!
+- **Empirical token reference (`gemini-4-hydrogen`):**
+  - `N = 11` council: 1-cycle lock (`11` calls) `~60k–75k` tokens (`~$0.14–$0.25` logged USD); 2-cycle debate (`22` calls) `~130k–155k` tokens (`~$0.33–$0.43` logged USD).
+  - `N = 7` council (`--num-agents 7`, ~36% lower token cost while staying prime): 1-cycle lock `~40k–50k` tokens; 2-cycle debate `~85k–100k` tokens.
+  - Default `agg-sim sweep` runs `3 voting modes × 2 weight regimes = 6 cells` per `(scenario, seed)`.
+  - Iterative Constitutional Learning (`E = 3–5` epochs): budget `~250k–500k` tokens/cell at `N = 7` (`~400k–750k` at `N = 11`) and always checkpoint between epochs!
 
 ## 4. Resumability & Failure Isolation Invariants
 - Index every run by deterministic `cell_id` in `manifest.jsonl`; never overwrite completed cells.

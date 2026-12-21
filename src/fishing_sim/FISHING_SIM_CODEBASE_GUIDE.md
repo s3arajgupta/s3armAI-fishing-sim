@@ -83,7 +83,7 @@ flowchart TD
 
 ---
 
-## 5. Offline Test Suite (`tests/` — 54 Total Repo Tests, 42 `fishing_sim` + 12 `agg_sim`)
+## 5. Offline Test Suite (`tests/` — 55 Total Repo Tests, 43 `fishing_sim` + 12 `agg_sim`)
 
 Run `ruff check src tests`, `mypy src`, and `pytest -v`:
 - [`tests/test_pool_math.py`](../../tests/test_pool_math.py), [`tests/test_a2a_isolation.py`](../../tests/test_a2a_isolation.py), [`tests/test_negotiation_pass.py`](../../tests/test_negotiation_pass.py), [`tests/test_react_loop.py`](../../tests/test_react_loop.py), [`tests/test_provider_agnostic.py`](../../tests/test_provider_agnostic.py), [`tests/test_provenance_and_beliefs.py`](../../tests/test_provenance_and_beliefs.py), [`tests/test_scale_resilience_memory.py`](../../tests/test_scale_resilience_memory.py), and [`tests/test_agg_sim.py`](../../tests/test_agg_sim.py).

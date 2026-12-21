@@ -21,11 +21,11 @@ Scale single A2A runs into resumable factorial sweeps (`arms × models × seeds`
 
 ### 1. Always Validate Offline With `--mock` First
 ```powershell
-# Constitutional lab dry run (automatically sweeps 3 voting modes x 2 weight regimes [positive & inverted]):
+# Constitutional lab dry run (automatically sweeps 3 voting modes x 2 weight regimes [positive & inverted]; optional --num-agents 7):
 agg-sim sweep `
   --scenario configs/agg_sim/acute_deadly_neutral_google_ai_studio.yaml `
   --scenario configs/agg_sim/acute_deadly_neutral_opaque.yaml `
-  --seeds 42 43 --max-parallel 2 --sweep-dir runs/agg_dry_run --mock
+  --num-agents 7 --seeds 42 43 --max-parallel 2 --sweep-dir runs/agg_dry_run --mock
 
 # Seasonal CPR dry run:
 fishing-sim sweep `

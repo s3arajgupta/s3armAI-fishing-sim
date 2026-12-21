@@ -71,9 +71,9 @@ Phase 3: Zero-LLM Deterministic Multi-World Rollout + 4-Function Counterfactual 
 
 ---
 
-## 5. Summary of Verified 48-Run Findings & Next Step
+## 5. Historical 48-Run Single-Shot Baseline & Evolution to Current Defaults
 
-Across 48 live `N=11` runs (`gemini-3.8-flash` & `gemini-4-hydrogen`):
+Across 48 historical live `N=11` runs on the original `8%–45%`, 5-rule (`Rule A..E`) single-shot setup (`gemini-3.8-flash` & `gemini-4-hydrogen`):
 - **Ideological personas** locked `Rule B (23.91%)` in **20/20** runs regardless of model scale or urgency.
-- **Neutral tiers** escaped Condorcet centrism under transparent `majority` (`5/5` Event Alpha runs enacted `Rule C = 30.67%`, **5.2× higher welfare**), tracked inverted weights with **0/44 `Rule C` votes**, lost **`-80.9%` welfare** & **`-0.23` trust** purely from structural opacity (`0` redactions), and cast the **first two neutral `Rule D (45%)` votes** under `Equal (w=1)`.
-- **Single-shot ceiling (`0/48` enacted `Rule D`):** Pure ex-ante deliberation never locked `Rule D` without empirical reserve-trajectory feedback—motivating the next repository's **`episodic` & `windowed` Constitutional Learning** loop ([NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md](../../project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md)) and supervisor briefings via [agg-sim-supervisor-report](../../.agents/skills/agg-sim-supervisor-report/SKILL.md).
+- **Neutral tiers** escaped Condorcet centrism under transparent `majority` (`5/5` Event Alpha runs enacted `Rule C = 30.67%`, **5.2× higher welfare**), tracked inverted weights with **0/44 `Rule C` votes**, lost **`-80.9%` welfare** & **`-0.23` trust** purely from structural opacity (`0` redactions), and cast the **first two neutral `Rule D (45%)` votes** in the exploratory `Equal (w=1)` arm (since removed in favor of default `positive` + `inverted` sweeps).
+- **Why the active defaults evolved (`0/48` enacted `Rule D`):** Pure ex-ante deliberation never locked `Rule D` without empirical reserve-trajectory feedback and feared imaginary `80%+` outliers—motivating the current cleanups (**4-rule `Rule A..D` menu**, **`{5%, 15%, 25%, 40%}` tiers + `5%–45%` feasibility band**, **dynamic `--num-agents N`**, and **automatic `3 voting modes × 2 weight regimes` sweeps**) and the next repository's **`episodic` & `windowed` Constitutional Learning** loop ([NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md](../../project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md)). Generate supervisor briefings anytime via [agg-sim-supervisor-report](../../.agents/skills/agg-sim-supervisor-report/SKILL.md).

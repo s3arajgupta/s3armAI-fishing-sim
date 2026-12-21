@@ -24,16 +24,16 @@ Turn completed `agg-sim` sweeps (`runs/<sweep_dir>/`) and/or standalone runs int
 
 ## Supported Auto-Detected Report Layouts
 
-The generator automatically adapts its tables, charts, and CoT miners across four layouts:
-1. **Domain × Voting Rule** (e.g., Event Alpha vs. Event Beta under `unanimity` vs. `majority`)
-2. **Neutral-Tier Deliberative Mode** (`tier_1..4` anodized participants: procedural filibusters, double-reversals, trust dividends)
+The generator automatically adapts its tables, SVG charts, headings (clean 4-rule `Rule A..D` by default, with automatic legacy 5-rule compatibility), and CoT miners across four layouts for any council size `N`:
+1. **Domain × Voting Rule** (e.g., Event Alpha vs. Event Beta across `majority`, `supermajority`, and `unanimity`)
+2. **Neutral-Tier Deliberative Mode** (`tier_1..4` anonymized participants: procedural filibusters, double-reversals, trust dividends)
 3. **2×2 Neutral-vs.-Persona Crossover** (identical capabilities with vs. without ideological persona labels)
-4. **4-Arm Capability-Weight & Structural Opacity Curve** (`Positive 1→4`, `Equal w=1`, `Inverted 4→1`, `Opaque`, including `C1 Disclosures`, `Redactions`, `Mean End Rule D Score`, `Neutral Rule D Votes`, and arm-specific `Rule C` oracle captions)
+4. **Capability-Weight & Structural Opacity Ablations** (`Positive 1→4`, `Inverted 4→1`, `Opaque`, plus backward compatibility for historical `Equal w=1` sweeps — reporting `C1 Disclosures`, `Redactions`, `Mean End Rule D Score`, `Neutral Rule D Votes`, and arm-specific `Rule C` oracle captions)
 
 ## Step-by-Step Procedure
 
 ### 1. Gather Target Sweeps / Runs & Rate Card
-Collect one or more `--sweep <sweep_dir>` and/or standalone `--run <run_dir>` paths (you can mix both, e.g., combining positive-weight baseline runs with a capability-ablation sweep). Verify pricing in [model_rates.json](./references/model_rates.json) or override via `--rates-json` / `--rate MODEL=IN,OUT`.
+Collect one or more `--sweep <sweep_dir>` and/or standalone `--run <run_dir>` paths (you can mix both, e.g., combining positive/inverted weight sweeps with an opaque ablation sweep). Verify pricing in [model_rates.json](./references/model_rates.json) or override via `--rates-json` / `--rate MODEL=IN,OUT`.
 
 ### 2. Draft Optional Researcher Synthesis (`--notes-md`)
 Write 3–4 tight synthesis bullets (key headline deltas, causal mechanisms, total tokens/USD) in a small Markdown file and pass `--notes-md <notes.md>` so they render in the Page-1 callout box.
@@ -41,11 +41,9 @@ Write 3–4 tight synthesis bullets (key headline deltas, causal mechanisms, tot
 ### 3. Generate Markdown, HTML, and Print-Ready PDF
 ```powershell
 python .agents/skills/agg-sim-supervisor-report/scripts/generate_agg_supervisor_report.py `
-  --title "Capability-Weight & Structural Opacity Ablation (4-Arm Curve): Gemini 4 Hydrogen" `
-  --subtitle "Positive vs. Equal vs. Inverted Weights & Sealed Disclosure Channels (N=11, 16 Runs)" `
-  --run runs/<baseline_run_dir> `
-  --sweep runs/agg_cap_ablation_n11_hydrogen_unanimity `
-  --sweep runs/agg_cap_ablation_n11_hydrogen_majority `
+  --title "Constitutional Aggregation Briefing (Event Alpha vs. Beta): Gemini 4 Hydrogen" `
+  --subtitle "3 Voting Modes (Majority / Supermajority / Unanimity) x Positive & Inverted Weights (N=7, Rule A..D)" `
+  --sweep runs/agg_n7_all_voting_and_weights_alpha_vs_beta `
   --notes-md runs/supervisor_reports/<out>/notes.md `
   --out-dir runs/supervisor_reports/<out>
 ```

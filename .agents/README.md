@@ -9,7 +9,7 @@ This directory contains the portable rules, playbooks, and zero-dependency scrip
 | Rule File | Scope | What It Enforces |
 | :--- | :--- | :--- |
 | [fishing-sim-agents.md](./rules/fishing-sim-agents.md) | **Core shared A2A & seasonal-game invariants** | Deep JSON-RPC A2A isolation, privacy firewall (`enforce_privacy_guard=True`), provider-agnostic LLM adapters, dual CoT capture, non-misleading local tools, progressive checkpoints, Windows Proactor filter, and CI gates (`ruff`, `mypy`, `pytest`). |
-| [agg-sim-agents.md](./rules/agg-sim-agents.md) | **Constitutional Aggregation & Learning invariants** *(mirrored in `src/agg_sim/AGENTS.md`)* | Double-blind 4-rule menu (`Rule A..D`), `5%–45%` feasibility band, dynamic `num_agents` scaling, abstract entities (`Event Alpha`/`Event Beta`), neutral-tier vs. persona separation, structural non-disclosure (`allow_parameter_disclosure`), `static` / `episodic` / `windowed` Constitutional Learning modes, and visible realized trajectory with zero oracle leakage. |
+| [agg-sim-agents.md](./rules/agg-sim-agents.md) | **Constitutional Aggregation & Learning invariants** *(mirrored in `src/agg_sim/AGENTS.md`)* | Double-blind 4-rule menu (`Rule A..D`), `{5%, 15%, 25%, 40%}` tiers + `5%–45%` feasibility band, dynamic `num_agents` scaling, automatic `3 voting modes × 2 weight regimes (positive & inverted)` sweeps, neutral-tier vs. persona separation, structural non-disclosure (`allow_parameter_disclosure`), `static` / `episodic` / `windowed` Constitutional Learning with silent optimal-stop, and zero oracle leakage. |
 
 ---
 
@@ -18,8 +18,8 @@ This directory contains the portable rules, playbooks, and zero-dependency scrip
 ### A. Constitutional Governance & Learning Track *(Primary Next-Repo Track)*
 | Skill | When to Use | Key Assets |
 | :--- | :--- | :--- |
-| [agg-sim-constitutional-lab](./skills/agg-sim-constitutional-lab/SKILL.md) | Designing, running, or extending Veil-of-Ignorance constitutional debates and **Iterative Constitutional Learning (`static` / `episodic` / `windowed`)** across Sandler domains, capability/opacity ablations, or asymmetric Best-Shot cost-sharing. | [sandler_aggregation_worlds.md](./skills/agg-sim-constitutional-lab/references/sandler_aggregation_worlds.md) |
-| [agg-sim-supervisor-report](./skills/agg-sim-supervisor-report/SKILL.md) | Turning completed `agg-sim` sweeps/runs into professor-ready Markdown, HTML, and print-ready PDF briefings with inline SVGs, verbatim CoT cards, and USD rate cards. | **Standalone** [generate_agg_supervisor_report.py](./skills/agg-sim-supervisor-report/scripts/generate_agg_supervisor_report.py), [model_rates.json](./skills/agg-sim-supervisor-report/references/model_rates.json) |
+| [agg-sim-constitutional-lab](./skills/agg-sim-constitutional-lab/SKILL.md) | Designing, running, or extending Veil-of-Ignorance constitutional debates (`Rule A..D`, dynamic `--num-agents N`, automatic `3 voting × 2 weight` sweeps) and **Iterative Constitutional Learning (`static` / `episodic` / `windowed`)** across Sandler domains, opacity ablations, or asymmetric Best-Shot cost-sharing. | [sandler_aggregation_worlds.md](./skills/agg-sim-constitutional-lab/references/sandler_aggregation_worlds.md) |
+| [agg-sim-supervisor-report](./skills/agg-sim-supervisor-report/SKILL.md) | Turning completed `agg-sim` sweeps/runs into professor-ready Markdown, HTML, and print-ready PDF briefings with inline SVGs (auto-adapting to 4-rule `Rule A..D` or legacy 5-rule runs & any `N`), verbatim CoT cards, and USD rate cards. | **Standalone** [generate_agg_supervisor_report.py](./skills/agg-sim-supervisor-report/scripts/generate_agg_supervisor_report.py), [model_rates.json](./skills/agg-sim-supervisor-report/references/model_rates.json) |
 
 ### B. Shared Infrastructure Skills *(Used Across Every Game)*
 | Skill | When to Use | Key Assets |

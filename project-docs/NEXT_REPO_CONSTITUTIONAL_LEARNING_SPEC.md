@@ -1,10 +1,12 @@
 # Next-Repository Blueprint: Iterative Constitutional Learning Lab
 
-Consolidated empirical findings from this repository (**54 offline tests**, seasonal `fishing-sim` CPR sweeps, and **48 live `N=11` `agg-sim` constitutional runs**) plus the exact architectural specification for starting the next repository from scratch.
+Consolidated empirical findings from this repository (**55 offline tests**, seasonal `fishing-sim` CPR sweeps, and **48 historical single-shot `N=11` `agg-sim` constitutional runs**) plus the refined active & next-repository architectural specification.
 
 ---
 
-## 1. Consolidated Empirical Findings (Why the Architecture Must Evolve)
+## 1. Consolidated Empirical Findings (Historical 48-Run Baseline — Why the Architecture Evolved)
+
+*(Note: The 48 historical single-shot runs below were collected on the original `N = 11`, `8%–45%`, 5-rule `Rule A..E` setup—including the exploratory `Equal (w=1)` arm—which directly motivated the refined defaults in Section 2: clean 4-rule `Rule A..D`, `{5%, 15%, 25%, 40%}` + `5%–45%` feasibility band, dynamic `num_agents`, and automatic `3 voting modes × 2 weight regimes [positive & inverted]`.)*
 
 Across `48` live `N = 11` Veil-of-Ignorance constitutional runs (`gemini-3.8-flash` & `gemini-4-hydrogen`, `0` JSON repairs/truncations across the capability suite):
 

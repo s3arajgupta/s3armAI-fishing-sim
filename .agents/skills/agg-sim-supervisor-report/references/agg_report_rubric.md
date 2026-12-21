@@ -14,7 +14,7 @@ A university professor reviewing constitutional multi-agent runs wants **experim
 4. **Master Scoreboard & Cycle-by-Cycle Vote Evolution SVG**
    - Arm-level summary table + full seed-by-seed ledger (roll-call, cycles/turns, vote trajectory, locked rule, trust `C1→End`, Phase 3 survival/stabilization, regret, tokens, USD) + stacked inline SVG bar chart.
 5. **Institutional Mechanism Breakdown**
-   - Adapts to the study design: Unanimity vs. Majority comparison, 2×2 Neutral-vs.-Persona crossover, or 4-Arm Capability-Weight & Opacity table (`C1 Disclosures`, `Redactions`, `Mean End Rule D Score`, `Neutral Rule D Votes`, `Trust`, `Majority Welfare`).
+   - Adapts to the study design: `majority` / `supermajority` / `unanimity` comparison, 2×2 Neutral-vs.-Persona crossover, or Capability-Weight (`Positive 1→4` vs. `Inverted 4→1`) & Structural Opacity (`Opaque`) table (`C1 Disclosures`, `Redactions`, `Mean End Rule D Score`, `Neutral Rule D Votes`, `Trust`, `Majority Welfare`).
 6. **Phase 3 Deterministic 4-Function Counterfactual Oracle (`T = 50`)**
    - Inline SVG bar comparison + full 4-function table (`Rule A..D`; legacy 5-function runs auto-supported) marking chosen rule(s) vs. Oracle Best and noting arm-specific `Rule C` rates when capability weights vary.
 7. **Verbatim Chain-of-Thought (CoT) Evidence (4–6 Cards)**
