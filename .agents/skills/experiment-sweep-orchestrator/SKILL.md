@@ -2,54 +2,61 @@
 name: experiment-sweep-orchestrator
 description: >-
   Guides designing and running factorial multi-seed, multi-model experiment
-  sweeps (e.g., 50 to 360+ simulation runs for academic papers) using parallel
-  asyncio workers, RPM/TPM rate limiting, crash-resumable manifests, and hard
-  USD budget caps. Use when scaling an A2A agent game from single interactive
-  runs to full empirical paper sweeps.
+  sweeps (both fishing-sim sweep and agg-sim sweep) using parallel asyncio
+  workers, shared adaptive RPM/TPM rate limiting, crash-resumable manifests,
+  and progressive USD/token budget caps. Use when scaling any A2A agent game
+  from single runs to full empirical sweeps.
 ---
 
 # Experiment Sweep Orchestrator
 
-Use this workflow when scaling from 1 interactive run to full factorial research sweeps (`arms × models × seeds`, such as Exp 1–3 of a Global Public Goods study or multi-seed Prisoner's Dilemma benchmarks).
+Scale single A2A runs into resumable factorial sweeps (`arms × models × seeds`) using the built-in sweep engines in `src/fishing_sim/sim/sweep.py` (`fishing-sim sweep`) and `src/agg_sim/sweep.py` (`agg-sim sweep`).
 
-## References & Blueprints
+## References & Blueprint
 
-- [Sweep Architecture & Concurrency Math](./references/sweep_architecture.md) — Why offline `/v1/batches` breaks sequential games, how scenario-level concurrency works safely, and how to compute API quota & USD budgets.
-- [Reference Sweep Runner Blueprint](./examples/sweep_runner_blueprint.py) — Standalone educational reference showing the underlying pattern now built directly into `src/fishing_sim/sim/sweep.py` (`fishing-sim sweep`).
+- [Sweep Architecture, Concurrency Math & Quota Sizing](./references/sweep_architecture.md) — Why real-time async concurrency beats `/v1/batches`, backend concurrency tables (Google AI Studio Tier 1, OpenRouter, NIM, Brev), seed sizing, and failure isolation.
+- [Reference Blueprint](./examples/sweep_runner_blueprint.py) — Standalone educational pattern to adapt when scaffolding a new repository package.
 
 ## Step-by-Step Sweep Procedure
 
-### 1. Define a Deterministic Factorial Matrix & Run Built-In `fishing-sim sweep`
-Use the built-in CLI sweep engine (`src/fishing_sim/sim/sweep.py`) rather than writing ad-hoc loops:
-```bash
-# Always validate with a fast --mock dry run first:
-fishing-sim sweep \
-  --scenario configs/scenarios/sustainable_google_ai_studio.yaml \
-  --seeds 1 2 3 \
-  --sweep-dir runs/gemini_sweep_dry \
-  --max-parallel 2 \
-  --wire-log-mode compact \
-  --mock
+### 1. Always Validate Offline With `--mock` First
+```powershell
+# Constitutional lab dry run:
+agg-sim sweep `
+  --scenario configs/agg_sim/acute_deadly_neutral_equal_weights.yaml `
+  --scenario configs/agg_sim/acute_deadly_neutral_opaque.yaml `
+  --seeds 42 43 --max-parallel 2 --sweep-dir runs/agg_dry_run --mock
+
+# Seasonal CPR dry run:
+fishing-sim sweep `
+  --scenario configs/scenarios/cpr64_neutral_google_ai_studio.yaml `
+  --scenario configs/scenarios/cpr64_steward_google_ai_studio.yaml `
+  --seeds 42 43 --max-parallel 2 --wire-log-mode compact --mock
 ```
-- Pass `--scenario` multiple times to cover multiple experimental arms across identical seed lists.
-- Use `--wire-log-mode compact` (or `off`) on long 20–50 round sweeps to keep `a2a_wire.jsonl` compact without affecting private `agents/*_traces.jsonl`.
+- Pass `--scenario` multiple times to cover all arms across identical seeds.
+- Use `--wire-log-mode compact` (or `off`) on long horizons or multi-epoch Constitutional Learning sweeps to keep `a2a_wire.jsonl` small without affecting private traces.
 
-### 2. Shared Adaptive RPM/TPM Pacing & 429 Recovery
-- All parallel runs in `fishing-sim sweep` automatically share one `TokenBucketRateLimiter` (`src/fishing_sim/llm/rate_limit.py`) per `(base_url, api_key_env)`.
-- Set `rpm_limit`, `tpm_limit`, and `rate_limit_retries` (default `8`) in YAML or via `--rpm-limit` / `--tpm-limit` so HTTP `429` bursts coordinate a shared endpoint cooldown and recover cleanly to `200 OK`.
+### 2. Shared Adaptive RPM/TPM Pacing & Windows TLS Hygiene
+- All parallel runs in a sweep share **one** `TokenBucketRateLimiter` per `(base_url, api_key_env)`.
+- Set `--rpm-limit` (e.g., `12–15` on Google AI Studio Tier 1 for `N=11` `gemini-4-hydrogen` / `gemini-3.8-flash`) and `rate_limit_retries: 8` so HTTP `429` bursts trigger a shared cooldown and recover cleanly to `200 OK`.
+- Both runners install `install_windows_proactor_disconnect_filter()` on Windows to silence harmless idle TLS `WinError 10054` callbacks during shutdown.
 
-### 3. Progressive Limits, Season Checkpointing & Human-in-the-Loop Resume
-- **Never clip reasoning tokens mid-turn.** Enforce progressive budgets strictly between seasons/cells using `--max-cost-usd`, `--max-total-tokens`, and `--pause-on-truncation`.
-- Every completed season saves `checkpoint.json` + per-agent/per-season `budget_ledger.jsonl`; sweeps write crash-resumable `manifest.jsonl` + aggregate `sweep_summary.json` (tracking budgets per agent, per season, and across the whole sweep).
-- Re-running the same `fishing-sim sweep` skips already-completed cells idempotently, and any paused single run resumes cleanly with raised budgets:
-  ```bash
-  fishing-sim run --resume runs/<run_dir> --max-total-tokens 500000 --reasoning-budget 8192
+### 3. Progressive Caps & Idempotent Resume (Important Sweep Behavior)
+- **Never clip reasoning tokens mid-turn.** Enforce progressive budgets strictly between seasons/epochs/cells via `--max-cost-usd` and `--max-total-tokens`.
+- **Cumulative cap behavior:** In `fishing-sim sweep` and `agg-sim sweep`, `--max-total-tokens` / `--max-cost-usd` tracks **cumulative spend across the entire sweep** (`manifest.jsonl`). If some cells pause with `status="paused_budget_cap"`, simply **raise the cap and re-run the exact same command against the same `--sweep-dir`**—completed cells are skipped idempotently and remaining cells execute cleanly.
+- Single paused `fishing-sim` (or future iterative epoch) runs resume from atomic `checkpoint.json`:
+  ```powershell
+  fishing-sim run --resume runs/<run_dir> --max-total-tokens 600000 --max-tokens 24576
   ```
 
-### 4. Aggregate All Runs Into One Paper Dataset
-Run `fishing-sim export <run_dir>` across each completed run directory in `manifest.jsonl` and concatenate the resulting `traces.csv` / `seasons.csv` files into one master analysis table.
+### 4. Export & Report Generation
+- Export an entire sweep to flat CSVs in one command via the standalone exporter:
+  ```powershell
+  python .agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py runs/<sweep_dir>
+  ```
+- Generate a supervisor PDF briefing with [agg-sim-supervisor-report](../agg-sim-supervisor-report/SKILL.md) or [fishing-sim-supervisor-report](../fishing-sim-supervisor-report/SKILL.md).
 
 ## Validation Checklist
-- [ ] `--mock` dry run completes all planned cells and writes a valid `manifest.jsonl`.
-- [ ] Re-running the sweep skips already-completed `cell_id`s cleanly (idempotent resume).
-- [ ] Exceeding `--max-cost-usd` halts new cells cleanly without corrupting completed logs.
+- [ ] `--mock` dry run completes all cells and writes valid `manifest.jsonl` + `sweep_summary.json`.
+- [ ] Re-running against the same `--sweep-dir` skips completed `cell_id`s cleanly.
+- [ ] Raising `--max-total-tokens` / `--max-cost-usd` resumes `paused_budget_cap` cells without duplicating completed runs.

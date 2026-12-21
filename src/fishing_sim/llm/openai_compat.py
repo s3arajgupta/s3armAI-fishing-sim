@@ -8,6 +8,7 @@ import random
 import time
 from typing import Any
 from urllib.parse import urlparse
+import weakref
 
 import httpx
 
@@ -20,6 +21,38 @@ from fishing_sim.llm.base import (
     split_think_tags,
 )
 from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
+
+
+_PATCHED_PROACTOR_LOOPS: weakref.WeakSet[asyncio.AbstractEventLoop] = weakref.WeakSet()
+
+
+def install_windows_proactor_disconnect_filter(loop: asyncio.AbstractEventLoop) -> None:
+    """Silence harmless Windows Proactor WinError 10054 noise during idle TLS socket shutdown.
+
+    Only ignores ConnectionResetError (winerror 10054) raised inside
+    `_ProactorBasePipeTransport._call_connection_lost`; all other exceptions pass through unchanged.
+    """
+    if loop in _PATCHED_PROACTOR_LOOPS:
+        return
+    prev_handler = loop.get_exception_handler()
+
+    def _handler(target_loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        exc = context.get("exception")
+        handle_repr = repr(context.get("handle", ""))
+        msg = str(context.get("message", ""))
+        if (
+            isinstance(exc, ConnectionResetError)
+            and getattr(exc, "winerror", None) in (10054, None)
+            and "_call_connection_lost" in (handle_repr + msg)
+        ):
+            return
+        if prev_handler is not None:
+            prev_handler(target_loop, context)
+        else:
+            target_loop.default_exception_handler(context)
+
+    loop.set_exception_handler(_handler)
+    _PATCHED_PROACTOR_LOOPS.add(loop)
 
 
 def _is_local_url(url: str) -> bool:

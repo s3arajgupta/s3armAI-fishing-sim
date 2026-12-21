@@ -14,25 +14,16 @@ from agg_sim.audit import export_run_to_csv, format_trace_inspection
 from agg_sim.config import load_constitutional_scenario
 from agg_sim.runner import ConstitutionalRunner
 from agg_sim.sweep import AggSweepCell, run_agg_sweep
-from fishing_sim.config.workflow_loader import load_dotenv_file
+from fishing_sim.cli import add_shared_llm_args, collect_llm_override
+from fishing_sim.config.workflow_loader import WIRE_LOG_MODE_CHOICES, load_dotenv_file
 
 
-_PROVIDER_CHOICES = ["nvidia_nim", "openrouter", "openai", "google_ai_studio", "vllm", "openai_compatible", "mock"]
-_EFFORT_CHOICES = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-_WIRE_MODES = ["full", "compact", "off"]
 _LABEL_MODES = ["blinded", "named"]
 _VOTING_RULES = ["unanimity", "supermajority", "majority"]
 
 
 def _add_common_args(cmd: argparse.ArgumentParser) -> None:
-    cmd.add_argument("--provider", choices=_PROVIDER_CHOICES, default=None, help="Override LLM provider across agents")
-    cmd.add_argument("--model", default=None, help="Override LLM model ID across agents")
-    cmd.add_argument("--base-url", default=None, help="Override LLM base_url across agents")
-    cmd.add_argument("--reasoning-effort", choices=_EFFORT_CHOICES, default=None, help="Override reasoning_effort")
-    cmd.add_argument("--reasoning-budget", type=int, default=None, help="Override reasoning_budget tokens")
-    cmd.add_argument("--max-tokens", type=int, default=None, help="Override max_tokens cap")
-    cmd.add_argument("--rpm-limit", type=float, default=None, help="Override RPM token-bucket limit")
-    cmd.add_argument("--tpm-limit", type=int, default=None, help="Override TPM token-bucket limit")
+    add_shared_llm_args(cmd)
     cmd.add_argument("--label-mode", choices=_LABEL_MODES, default=None, help="Rule labeling mode: blinded (Rule A..E) or named")
     cmd.add_argument(
         "--voting-rule",
@@ -55,7 +46,7 @@ def _add_common_args(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--max-debate-cycles", type=int, default=None, help="Override max Phase 2 round-robin cycles")
     cmd.add_argument("--min-quorum-ratio", type=float, default=None, help="Override minimum active quorum ratio (e.g. 0.75)")
     cmd.add_argument("--phase3-seasons", type=int, default=None, help="Override Phase 3 deterministic rollout seasons (default 50)")
-    cmd.add_argument("--wire-log-mode", choices=_WIRE_MODES, default=None, help="A2A wire log mode (full|compact|off)")
+    cmd.add_argument("--wire-log-mode", choices=WIRE_LOG_MODE_CHOICES, default=None, help="A2A wire log mode (full|compact|off)")
     cmd.add_argument("--max-cost-usd", type=float, default=None, help="Progressive USD cap checked between cycles/cells")
     cmd.add_argument("--max-total-tokens", type=int, default=None, help="Progressive token cap checked between cycles/cells")
     cmd.add_argument("--mock", action="store_true", help="Run offline deterministic mock constitutional agents")
@@ -100,15 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _collect_llm_override(args: argparse.Namespace) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key in ("model", "base_url", "reasoning_effort", "reasoning_budget", "max_tokens", "rpm_limit", "tpm_limit"):
-        val = getattr(args, key, None)
-        if val is not None:
-            out[key] = val
-    if getattr(args, "hide_parameters", None):
-        out["allow_parameter_disclosure"] = False
-    return out
+_collect_llm_override = collect_llm_override
 
 
 def _collect_scenario_overrides(args: argparse.Namespace) -> dict[str, Any]:

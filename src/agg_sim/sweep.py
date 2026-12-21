@@ -12,6 +12,7 @@ from typing import Any
 from agg_sim.config import load_constitutional_scenario
 from agg_sim.runner import ConstitutionalRunner
 from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
+from fishing_sim.logging.audit import append_jsonl, read_jsonl
 
 
 @dataclass(frozen=True)
@@ -27,23 +28,12 @@ class AggSweepCell:
     scenario_overrides: dict[str, Any] | None = None
 
 
-def _append_jsonl(path: Path, row: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-
-
 def _load_manifest_progress(manifest_path: Path) -> tuple[set[str], int, float, bool]:
     done_ids: set[str] = set()
     spent_tokens = 0
     spent_cost = 0.0
     has_cost = False
-    if not manifest_path.is_file():
-        return done_ids, spent_tokens, spent_cost, has_cost
-    for line in manifest_path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        row = json.loads(line)
+    for row in read_jsonl(manifest_path):
         if row.get("status") in {"completed", "aborted_low_quorum", "aborted_deadlock"}:
             done_ids.add(str(row["cell_id"]))
         spent_tokens += int(row.get("total_tokens") or 0)
@@ -91,7 +81,7 @@ async def run_agg_sweep(
                         "cumulative_sweep_tokens": spent_tokens,
                         "cumulative_sweep_cost_usd": round(spent_cost, 6) if has_cost else None,
                     }
-                    _append_jsonl(manifest_path, row)
+                    append_jsonl(manifest_path, row)
                     new_rows.append(row)
                     return
 
@@ -168,16 +158,12 @@ async def run_agg_sweep(
                 }
 
             async with budget_lock:
-                _append_jsonl(manifest_path, row)
+                append_jsonl(manifest_path, row)
                 new_rows.append(row)
 
     await asyncio.gather(*(_run_one(c) for c in cells))
 
-    all_rows: list[dict[str, Any]] = []
-    if manifest_path.is_file():
-        for line in manifest_path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                all_rows.append(json.loads(line))
+    all_rows = read_jsonl(manifest_path)
 
     latest_by_cell: dict[str, dict[str, Any]] = {}
     for r in all_rows:

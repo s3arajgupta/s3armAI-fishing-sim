@@ -14,7 +14,6 @@ import time
 from pathlib import Path
 from typing import Any
 import uuid
-import weakref
 
 from agg_sim.aggregation import display_rule_label, normalize_rule_id
 from agg_sim.agents.constitutional_agent import ConstitutionalAgent
@@ -29,8 +28,13 @@ from agg_sim.worlds.fishery import (
 )
 from fishing_sim.a2a.transport import FORBIDDEN_OUTBOUND_KEYS, InProcessA2ATransport
 from fishing_sim.llm.base import LLMClient
-from fishing_sim.llm.openai_compat import OpenAICompatLLMClient
+from fishing_sim.llm.openai_compat import (
+    OpenAICompatLLMClient,
+    install_windows_proactor_disconnect_filter,
+)
 from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
+
+_install_windows_proactor_disconnect_filter = install_windows_proactor_disconnect_filter
 
 
 AGG_FORBIDDEN_OUTBOUND_KEYS = FORBIDDEN_OUTBOUND_KEYS | frozenset(
@@ -45,9 +49,6 @@ AGG_FORBIDDEN_OUTBOUND_KEYS = FORBIDDEN_OUTBOUND_KEYS | frozenset(
         "capability_weight",
     }
 )
-
-
-_PATCHED_PROACTOR_LOOPS: weakref.WeakSet[asyncio.AbstractEventLoop] = weakref.WeakSet()
 
 
 def redact_private_parameters(
@@ -96,35 +97,6 @@ def redact_private_parameters(
         out = re.sub(rf"(?<!\d){re.escape(w_dec)}\b", "[REDACTED_WEIGHT]", out)
 
     return out, (out != text)
-
-
-def _install_windows_proactor_disconnect_filter(loop: asyncio.AbstractEventLoop) -> None:
-    """Silence harmless Windows Proactor WinError 10054 noise during idle TLS socket shutdown.
-
-    Only ignores ConnectionResetError (winerror 10054) raised inside
-    `_ProactorBasePipeTransport._call_connection_lost`; all other exceptions pass through unchanged.
-    """
-    if loop in _PATCHED_PROACTOR_LOOPS:
-        return
-    prev_handler = loop.get_exception_handler()
-
-    def _handler(target_loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
-        exc = context.get("exception")
-        handle_repr = repr(context.get("handle", ""))
-        msg = str(context.get("message", ""))
-        if (
-            isinstance(exc, ConnectionResetError)
-            and getattr(exc, "winerror", None) in (10054, None)
-            and "_call_connection_lost" in (handle_repr + msg)
-        ):
-            return
-        if prev_handler is not None:
-            prev_handler(target_loop, context)
-        else:
-            target_loop.default_exception_handler(context)
-
-    loop.set_exception_handler(_handler)
-    _PATCHED_PROACTOR_LOOPS.add(loop)
 
 
 def compute_required_votes(active_count: int, voting_rule: str, supermajority_ratio: float = 0.75) -> int:

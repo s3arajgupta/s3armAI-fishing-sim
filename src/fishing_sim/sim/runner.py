@@ -8,6 +8,7 @@ from datetime import datetime, UTC
 import json
 import os
 from pathlib import Path
+import sys
 from typing import Any
 from collections.abc import Callable
 
@@ -27,7 +28,11 @@ from fishing_sim.config.workflow_loader import (
 from fishing_sim.env.pool import FishPool, PoolConfig, SeasonResolution
 from fishing_sim.llm.base import LLMClient
 from fishing_sim.llm.mock_client import MockReasoningLLMClient
-from fishing_sim.llm.openai_compat import OpenAICompatLLMClient, _is_local_url
+from fishing_sim.llm.openai_compat import (
+    OpenAICompatLLMClient,
+    _is_local_url,
+    install_windows_proactor_disconnect_filter,
+)
 from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
 from fishing_sim.logging.audit import RunAuditLogger, sha256_text
 
@@ -272,12 +277,17 @@ class SimulationRunner:
 
     async def close(self) -> None:
         """Close all owned HTTP connection pools and client handles."""
+        if sys.platform == "win32":
+            install_windows_proactor_disconnect_filter(asyncio.get_running_loop())
+        had_clients = bool(self._llm_clients or self._http_clients)
         await asyncio.gather(
             *(client.close() for client in self._llm_clients),
             *(http.aclose() for http in self._http_clients.values()),
             return_exceptions=True,
         )
         self._http_clients.clear()
+        if had_clients and sys.platform == "win32":
+            await asyncio.sleep(0)
 
     async def __aenter__(self) -> SimulationRunner:
         return self
@@ -303,6 +313,8 @@ class SimulationRunner:
 
     async def run(self) -> SimulationSummary:
         """Execute seasons from start_season..T until completion, collapse, or progressive review pause."""
+        if sys.platform == "win32":
+            install_windows_proactor_disconnect_filter(asyncio.get_running_loop())
         resolutions: list[SeasonResolution] = list(self._prior_resolutions)
         session_id = f"sim_{self.scenario.name}_{self.scenario.seed}"
         last_total_actual: int | None = self._last_total_actual

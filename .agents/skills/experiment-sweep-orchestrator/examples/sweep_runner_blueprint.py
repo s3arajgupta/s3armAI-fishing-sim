@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 from typing import Any
@@ -80,7 +80,7 @@ async def run_sweep(
             async with budget_lock:
                 if spent_usd >= max_budget_usd:
                     row = {
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                         "cell_id": cell.cell_id,
                         "status": "skipped_budget_cap",
                         "cumulative_spent_usd": round(spent_usd, 6),
@@ -113,7 +113,7 @@ async def run_sweep(
                     current_total = round(spent_usd, 6)
 
                 row = {
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "cell_id": cell.cell_id,
                     "status": "completed",
                     "seed": cell.seed,
@@ -126,7 +126,7 @@ async def run_sweep(
                 }
             except Exception as exc:  # noqa: BLE001 - isolate per-cell failure inside sweep
                 row = {
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "cell_id": cell.cell_id,
                     "status": "failed",
                     "seed": cell.seed,

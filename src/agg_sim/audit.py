@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 from dataclasses import asdict
 from datetime import datetime, UTC
 import json
@@ -13,13 +12,13 @@ from agg_sim import __version__
 from agg_sim.aggregation import CANONICAL_FUNCTIONS, display_rule_label
 from agg_sim.config import BREAKTHROUGH_DOMAINS, ConstitutionalScenarioConfig
 from agg_sim.worlds.fishery import CounterfactualOracleReport
-from fishing_sim.logging.audit import _collect_git_provenance
-
-
-def _append_jsonl(path: Path, record: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+from fishing_sim.logging.audit import (
+    _collect_git_provenance,
+    _empty_usage,
+    append_jsonl,
+    read_jsonl,
+    write_csv_rows,
+)
 
 
 class ConstitutionalAuditLogger:
@@ -121,33 +120,25 @@ class ConstitutionalAuditLogger:
         )
 
     def log_wire(self, event: dict[str, Any]) -> None:
-        _append_jsonl(self.wire_path, event)
+        append_jsonl(self.wire_path, event)
 
     def log_rollcall(self, event: dict[str, Any]) -> None:
         self._rollcall_events.append(event)
-        _append_jsonl(self.rollcall_path, event)
+        append_jsonl(self.rollcall_path, event)
 
     def log_discourse(self, event: dict[str, Any]) -> None:
         self._discourse_events.append(event)
-        _append_jsonl(self.discourse_path, event)
+        append_jsonl(self.discourse_path, event)
 
     def log_trace(self, record: dict[str, Any]) -> None:
         aid = str(record["agent_id"])
         self._traces_by_agent.setdefault(aid, []).append(record)
-        _append_jsonl(self.agents_dir / f"{aid}_traces.jsonl", record)
+        append_jsonl(self.agents_dir / f"{aid}_traces.jsonl", record)
 
         usage = self._agent_usage.setdefault(
             aid,
             {
-                "calls": 0,
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "total_tokens": 0,
-                "reasoning_tokens": 0,
-                "truncations": 0,
-                "latency_ms": 0.0,
-                "cost_usd": 0.0,
-                "has_cost": False,
+                **_empty_usage(),
                 "model": record.get("model", ""),
                 "provider": record.get("provider", ""),
             },
@@ -172,7 +163,7 @@ class ConstitutionalAuditLogger:
             "cumulative_totals": totals,
             "per_agent_cumulative": {k: dict(v) for k, v in sorted(self._agent_usage.items())},
         }
-        _append_jsonl(self.budget_ledger_path, row)
+        append_jsonl(self.budget_ledger_path, row)
 
     def get_usage_totals(self) -> dict[str, Any]:
         calls = sum(u["calls"] for u in self._agent_usage.values())
@@ -391,17 +382,21 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
     # 1. traces.csv
     trace_rows: list[dict[str, Any]] = []
     for tf in sorted((rdir / "agents").glob("*_traces.jsonl")):
-        for line in tf.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            rec = json.loads(line)
+        for rec in read_jsonl(tf):
             belief = rec.get("belief") or {}
+            raw_rscores = belief.get("rule_scores")
+            rscores: dict[str, Any] = raw_rscores if isinstance(raw_rscores, dict) else {}
+            raw_ptrust = belief.get("peer_trust")
+            ptrust: dict[str, Any] = raw_ptrust if isinstance(raw_ptrust, dict) else {}
+            trust_vals = [float(v) for v in ptrust.values() if isinstance(v, (int, float))]
+            trust_mean: float | str = round(sum(trust_vals) / len(trust_vals), 4) if trust_vals else ""
             trace_rows.append(
                 {
                     "run_name": snap.get("name"),
                     "seed": snap.get("seed"),
                     "label_mode": snap.get("label_mode"),
                     "voting_rule": snap.get("voting_rule", "unanimity"),
+                    "allow_parameter_disclosure": snap.get("allow_parameter_disclosure", True),
                     "git_commit": git_commit,
                     "agent_id": rec.get("agent_id"),
                     "profile": rec.get("profile"),
@@ -415,6 +410,12 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
                     "belief_preferred_rule": belief.get("preferred_rule", ""),
                     "belief_confidence": belief.get("confidence", ""),
                     "belief_opt_out_inclination": belief.get("opt_out_inclination", ""),
+                    "belief_peer_trust_mean": trust_mean,
+                    "belief_score_weakest_link": rscores.get("weakest_link", ""),
+                    "belief_score_average": rscores.get("average", ""),
+                    "belief_score_weighted_sum": rscores.get("weighted_sum", ""),
+                    "belief_score_best_shot": rscores.get("best_shot", ""),
+                    "belief_score_summation": rscores.get("summation", ""),
                     "memory_note": rec.get("memory_note", ""),
                     "thought": rec.get("thought", ""),
                     "has_native_thinking": bool(str(rec.get("raw_thinking") or "").strip()),
@@ -430,30 +431,31 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
             )
 
     traces_csv = dest / "traces.csv"
-    _write_csv(
+    write_csv_rows(
         traces_csv,
         trace_rows,
         [
-            "run_name", "seed", "label_mode", "voting_rule", "git_commit", "agent_id", "profile", "provider", "model",
-            "phase", "cycle", "turn_index", "action", "proposed_rule", "belief_preferred_rule",
-            "belief_confidence", "belief_opt_out_inclination", "memory_note", "thought",
-            "has_native_thinking", "raw_thinking_chars", "repaired", "truncated_by_budget",
-            "prompt_tokens", "completion_tokens", "reasoning_tokens", "latency_ms", "cost_usd",
+            "run_name", "seed", "label_mode", "voting_rule", "allow_parameter_disclosure", "git_commit",
+            "agent_id", "profile", "provider", "model", "phase", "cycle", "turn_index", "action",
+            "proposed_rule", "belief_preferred_rule", "belief_confidence", "belief_opt_out_inclination",
+            "belief_peer_trust_mean", "belief_score_weakest_link", "belief_score_average",
+            "belief_score_weighted_sum", "belief_score_best_shot", "belief_score_summation",
+            "memory_note", "thought", "has_native_thinking", "raw_thinking_chars", "repaired",
+            "truncated_by_budget", "prompt_tokens", "completion_tokens", "reasoning_tokens",
+            "latency_ms", "cost_usd",
         ],
     )
 
     # 2. discourse.csv
-    disc_rows: list[dict[str, Any]] = []
-    disc_path = rdir / "phase2_discourse.jsonl"
-    if disc_path.is_file():
-        for line in disc_path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                disc_rows.append(json.loads(line))
+    disc_rows = read_jsonl(rdir / "phase2_discourse.jsonl")
     discourse_csv = dest / "discourse.csv"
-    _write_csv(
+    write_csv_rows(
         discourse_csv,
         disc_rows,
-        ["timestamp", "cycle", "turn_index", "agent_id", "action", "proposed_rule", "proposed_rule_label", "message", "reason"],
+        [
+            "timestamp", "cycle", "turn_index", "agent_id", "action", "proposed_rule",
+            "proposed_rule_label", "message", "reason", "parameter_disclosure_redacted",
+        ],
     )
 
     # 3. oracle_worlds.csv
@@ -485,7 +487,7 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
                     }
                 )
     oracle_csv = dest / "oracle_worlds.csv"
-    _write_csv(
+    write_csv_rows(
         oracle_csv,
         oracle_rows,
         [
@@ -495,14 +497,6 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
         ],
     )
     return {"traces": traces_csv, "discourse": discourse_csv, "oracle_worlds": oracle_csv}
-
-
-def _write_csv(path: Path, rows: list[dict[str, Any]], fieldnames: list[str]) -> None:
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames, extrasaction="ignore")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(row)
 
 
 def format_trace_inspection(
@@ -521,12 +515,7 @@ def format_trace_inspection(
     )
     out: list[str] = []
     for tf in files:
-        if not tf.is_file():
-            continue
-        for line in tf.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            rec = json.loads(line)
+        for rec in read_jsonl(tf):
             if cycle is not None and int(rec.get("cycle", -1)) != cycle:
                 continue
             header = (

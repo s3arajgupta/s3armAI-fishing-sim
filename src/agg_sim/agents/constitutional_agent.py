@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, UTC
-import hashlib
 from typing import Any
 
 from agg_sim.aggregation import CANONICAL_FUNCTIONS, display_rule_label, normalize_rule_id
@@ -12,6 +11,7 @@ from agg_sim.agents.prompts import build_constitutional_system_prompt, build_con
 from agg_sim.config import ConstitutionalAgentConfig
 from fishing_sim.a2a.models import A2ATaskResponse, AgentCard, AgentSkill
 from fishing_sim.llm.base import LLMClient, LLMMessage, LLMResponse, extract_json_object
+from fishing_sim.logging.audit import sha256_text
 
 
 TraceObserver = Callable[[dict[str, Any]], None]
@@ -58,7 +58,7 @@ class ConstitutionalAgent:
 
     @property
     def system_prompt_sha256(self) -> str:
-        return hashlib.sha256(self._system_prompt.encode("utf-8")).hexdigest()
+        return sha256_text(self._system_prompt)
 
     def get_agent_card(self) -> AgentCard:
         return AgentCard(
