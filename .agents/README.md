@@ -1,6 +1,8 @@
 # `.agents/` Contributor Index — Rules & Modular Skills
 
-This directory contains the portable rules, playbooks, and zero-dependency scripts that govern A2A multi-agent research experiments. Copy `.agents/` as-is into a new repository to keep all engineering invariants, logging schemas, sweep patterns, and PDF reporting workflows intact.
+This directory contains the portable rules, playbooks, options reference, and zero-dependency scripts that govern A2A multi-agent research experiments. Copy `.agents/` as-is into a new repository to keep all engineering invariants, logging schemas, sweep patterns, and PDF reporting workflows intact.
+
+> **Quick Lookup:** See [OPTIONS_REFERENCE.md](./OPTIONS_REFERENCE.md) for the complete table of every supported `agg-sim` CLI flag, YAML scenario/LLM/world field, provider preset, Sandler rule/voting/weight value, and standalone script option.
 
 ---
 
