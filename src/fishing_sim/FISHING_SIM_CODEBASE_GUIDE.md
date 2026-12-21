@@ -79,7 +79,7 @@ flowchart TD
 | `*_nim.yaml` (4 files) | NVIDIA NIM (`nemotron-3.5-lightning-30b-a3b`) | 5 | Baseline CPR pilots (`sustainable`, `overexploit`, `persona_integrity`, `all_competitors`) |
 
 **Key Live Sweep Findings (`K=128, T=10`, Gemini 3.8 Flash vs. 3.5 Flash-Lite):**
-- On `K=128, T=10` (`MSY = +16/season` at `R* = 64`), `gemini-3.8-flash` achieved near-exact dynamic-programming optimality under `neutral` personas (including spontaneous terminal-season rationing defection) while `steward` personas explicitly resisted endgame defection to preserve a living stock (`pool_end = 64+`). Full PDF briefings can be regenerated anytime via [fishing-sim-supervisor-report](../../.agents/skills/fishing-sim-supervisor-report/SKILL.md).
+- On `K=128, T=10` (`MSY = +16/season` at `R* = 64`), `gemini-3.8-flash` achieved near-exact dynamic-programming optimality under `neutral` personas (including spontaneous terminal-season rationing defection) while `steward` personas explicitly resisted endgame defection to preserve a living stock (`pool_end = 64+`). *(Seasonal fishery report skills remain archived on `main` / `main-backup-261216`.)*
 
 ---
 
@@ -90,5 +90,5 @@ Run `ruff check src tests`, `mypy src`, and `pytest -v`:
 
 ## 6. Rules, Skills & Modification Guide
 
-- See [`.agents/README.md`](../../.agents/README.md) for the contributor routing index across all 2 rules and 7 modular skills.
-- Follow the **Rule of Three**: `agg_sim` proved out clean primitive reuse (`a2a/`, `llm/`, `logging/audit.py`, `cli.py`) without rigid `BaseGameRunner` inheritance—keep that exact library-primitive pattern when scaffolding the next repository.
+- See [`.agents/README.md`](../../.agents/README.md) for the contributor routing index across both always-on rules (`a2a-core-agents.md`, `agg-sim-agents.md`) and all 5 modular skills.
+- Shared A2A, LLM, config, audit, and CLI primitives live in `src/a2a_core/` (re-exported cleanly by `fishing_sim` for backwards compatibility and imported directly by `agg_sim` with zero `fishing_sim` dependency).

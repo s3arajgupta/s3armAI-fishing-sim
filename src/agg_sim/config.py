@@ -15,7 +15,7 @@ from agg_sim.worlds.breakthrough_rd import (
     HiddenBreakthroughWorld,
 )
 from agg_sim.worlds.fishery import DEFAULT_HIDDEN_FISHERY_WORLDS, HiddenFisheryWorld
-from fishing_sim.config.workflow_loader import (
+from a2a_core.llm_config import (
     LLMConfig,
     VALID_WIRE_LOG_MODES,
     _build_llm_config,

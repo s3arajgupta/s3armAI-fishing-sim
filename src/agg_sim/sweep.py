@@ -9,10 +9,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+from a2a_core.audit import append_jsonl, read_jsonl
+from a2a_core.llm.rate_limit import TokenBucketRateLimiter
 from agg_sim.config import apply_weight_regime, load_constitutional_scenario
 from agg_sim.runner import ConstitutionalRunner
-from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
-from fishing_sim.logging.audit import append_jsonl, read_jsonl
 
 
 @dataclass(frozen=True)
@@ -188,6 +188,7 @@ async def run_agg_sweep(
         "sweep_dir": str(resolved_dir),
         "manifest_path": str(manifest_path),
         "planned_cells": len(cells),
+        "total_cells_in_manifest": len(latest_by_cell),
         "processed_this_invocation": len(new_rows),
         "status_counts": status_counts,
         "chosen_function_counts": chosen_counts,

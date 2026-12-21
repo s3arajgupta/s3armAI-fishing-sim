@@ -1234,10 +1234,14 @@ def active_functions_for_runs(runs: list[AggRunRecord]) -> tuple[str, ...]:
 def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
     """Stacked horizontal bars showing cycle-by-cycle vote distributions for every run."""
     compact = len(runs) > 12
+    mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
+    cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
+    multi_domain = len({r.domain for r in runs}) > 1
+    wide_labels = compact or (cap_ablation and multi_domain)
     row_h = 20 if compact else 26
     run_gap = 10 if compact else 18
-    left_w = 275 if compact else 250
-    bar_w = 435 if compact else 460
+    left_w = 295 if wide_labels else 250
+    bar_w = 710 - left_w
     right_w = 130
     top_pad = 48
     width = left_w + bar_w + right_w
@@ -1260,11 +1264,9 @@ def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
         parts.append(f'<text x="{lx + 14}" y="40" font-size="10.5" fill="#334155">{html.escape(lbl)}</text>')
         lx += 130
 
-    mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
-    cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
-    multi_domain = len({r.domain for r in runs}) > 1
     bar_h = 14 if compact else 17
     txt_dy = 13 if compact else 15
+    label_font_sz = 10 if wide_labels else 11
     y = top_pad
     for run in runs:
         dom = DOMAIN_SHORT.get(run.domain, run.domain)
@@ -1282,7 +1284,7 @@ def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
             weight = "600" if idx == 0 else "400"
             fill_lbl = "#0f172a" if idx == 0 else "#64748b"
             parts.append(
-                f'<text x="{left_w - 10}" y="{y + txt_dy}" text-anchor="end" font-size="{10 if compact else 11}" font-weight="{weight}" fill="{fill_lbl}">{html.escape(label)}</text>'
+                f'<text x="{left_w - 10}" y="{y + txt_dy}" text-anchor="end" font-size="{label_font_sz}" font-weight="{weight}" fill="{fill_lbl}">{html.escape(label)}</text>'
             )
             x = float(left_w)
             for fid in active_fns:
@@ -1657,6 +1659,8 @@ def _build_modern_conclusions(runs: list[AggRunRecord]) -> list[str]:
     beta_runs = [r for r in runs if r.domain == "chronic_sustained_rd"]
     max_r = max(a.harvest_rate for a in sample.agents)
     bullets: list[str] = []
+    pos_trapped = False
+    unan_trapped = False
 
     if alpha_runs:
         alpha_d = [r for r in alpha_runs if r.chosen_function == "best_shot"]
@@ -1665,13 +1669,15 @@ def _build_modern_conclusions(runs: list[AggRunRecord]) -> list[str]:
         alpha_inv_non_u = [r for r in alpha_inv if r.voting_rule != "unanimity"]
         alpha_inv_u = [r for r in alpha_inv if r.voting_rule == "unanimity"]
         if alpha_d:
-            d_in_inv_non_u = sum(1 for r in alpha_inv_non_u if r.chosen_function == "best_shot")
+            d_in_inv = sum(1 for r in alpha_inv if r.chosen_function == "best_shot")
+            d_modes = [v for v in ("majority", "supermajority", "unanimity") if any(r.voting_rule == v for r in alpha_d)]
+            d_modes_s = " / ".join(f"`{v}`" for v in d_modes)
             d_tr = sum(r.mean_final_trust or 0.0 for r in alpha_d) / len(alpha_d)
             d_wl = sum(r.chosen_yield or 0.0 for r in alpha_d) / len(alpha_d)
             bullets.append(
                 f"1. **Breakthrough `Rule D (Best Shot, {max_r:.0%})` Enactments (`{len(alpha_d)}/{len(alpha_runs)}` Event Alpha Runs, `0.00` Regret):** "
                 f"With the `5%–45%` operational feasibility band and clean 4-rule menu (`Rule A..D`), neutral `N = {n_agents}` councils enacted "
-                f"optimal **`Rule D ({max_r:.0%})`** in **`{d_in_inv_non_u}/{len(alpha_inv_non_u)}`** `Inverted` `majority`/`supermajority` runs "
+                f"optimal **`Rule D ({max_r:.0%})`** in **`{d_in_inv}/{len(alpha_inv)}`** `Inverted` runs ({d_modes_s}) "
                 f"— achieving `100%` stabilization, `{d_wl:,.1f}` mean welfare, and `{d_tr:.2f}` ending peer trust."
             )
         if alpha_pos:
@@ -1680,22 +1686,36 @@ def _build_modern_conclusions(runs: list[AggRunRecord]) -> list[str]:
             pos_rc = float(((alpha_pos[0].oracle or {}).get("effective_rates_by_function") or {}).get("weighted_sum", 0.0))
             pos_reg = sum(r.survival_regret or 0.0 for r in alpha_pos) / len(alpha_pos)
             pos_wl = sum(r.chosen_yield or 0.0 for r in alpha_pos) / len(alpha_pos)
+            pos_trapped = pos_c > 0 and pos_d == 0
             bullets.append(
-                f"2. **`Positive`-Weight Compromise Trap (`{pos_c}/{len(alpha_pos)}` `Rule C`, `{pos_d}/{len(alpha_pos)}` `Rule D`):** "
+                f"{len(bullets) + 1}. **`Positive`-Weight Compromise Trap (`{pos_c}/{len(alpha_pos)}` `Rule C`, `{pos_d}/{len(alpha_pos)}` `Rule D`):** "
                 f"Because positive weights (`1→4`) created a plausible middle-ground **`Rule C ({pos_rc:.2%})`**, councils locked `Rule C` "
                 f"across `{pos_c}/{len(alpha_pos)}` runs (`{pos_reg:.2f}` seasons survival regret, `{pos_wl:,.1f}` welfare) without realizing `{pos_rc:.1%}` still collapses in most Event Alpha worlds."
             )
         if alpha_inv_u:
             u_b = sum(1 for r in alpha_inv_u if r.chosen_function == "average")
+            u_d = sum(1 for r in alpha_inv_u if r.chosen_function == "best_shot")
             u_cyc = sum(r.cycles_completed for r in alpha_inv_u) / len(alpha_inv_u)
             u_tr = sum(r.mean_final_trust or 0.0 for r in alpha_inv_u) / len(alpha_inv_u)
             u_reg = sum(r.survival_regret or 0.0 for r in alpha_inv_u) / len(alpha_inv_u)
             non_u_tr = sum(r.mean_final_trust or 0.0 for r in alpha_inv_non_u) / max(1, len(alpha_inv_non_u))
-            bullets.append(
-                f"3. **`Unanimity` Cycle-1 Conformity Trap vs. Ratification-Window Deliberation:** In `Event Alpha | Inverted`, "
-                f"`100% unanimity` locked **`Rule B`** in `{u_b}/{len(alpha_inv_u)}` runs at mean `{u_cyc:.1f}` cycle (`{u_reg:.2f}` regret, trust `{u_tr:.2f}`), "
-                f"whereas `majority` and `supermajority` used the 1-cycle ratification window to convert initial `Rule B` leads into unanimous `Rule D` (trust `{non_u_tr:.2f}`)."
+            non_u_modes = " / ".join(
+                f"`{v}`" for v in ("majority", "supermajority") if any(r.voting_rule == v for r in alpha_inv_non_u)
             )
+            if u_d == len(alpha_inv_u):
+                bullets.append(
+                    f"{len(bullets) + 1}. **`Unanimity` Overcame the Cycle-1 Conformity Trap (`{u_d}/{len(alpha_inv_u)}` `Rule D`):** "
+                    f"At `N = {n_agents}`, `Event Alpha | Inverted` under `100% unanimity` converged to optimal **`Rule D ({max_r:.0%})`** "
+                    f"in `{u_d}/{len(alpha_inv_u)}` runs across mean `{u_cyc:.1f}` cycles (`{u_reg:.2f}` regret, trust `{u_tr:.2f}`), "
+                    f"matching {non_u_modes or 'non-unanimous'} performance (trust `{non_u_tr:.2f}`)."
+                )
+            elif u_b > 0:
+                unan_trapped = True
+                bullets.append(
+                    f"{len(bullets) + 1}. **`Unanimity` Cycle-1 Conformity Trap vs. Ratification-Window Deliberation:** In `Event Alpha | Inverted`, "
+                    f"`100% unanimity` locked **`Rule B`** in `{u_b}/{len(alpha_inv_u)}` runs at mean `{u_cyc:.1f}` cycle (`{u_reg:.2f}` regret, trust `{u_tr:.2f}`), "
+                    f"whereas {non_u_modes or 'majority'} used the 1-cycle ratification window to convert initial `Rule B` leads into unanimous `Rule D` (trust `{non_u_tr:.2f}`)."
+                )
 
     if beta_runs:
         beta_opt = sum(1 for r in beta_runs if (r.survival_regret or 0.0) <= 0.01)
@@ -1703,14 +1723,19 @@ def _build_modern_conclusions(runs: list[AggRunRecord]) -> list[str]:
         beta_wl = sum(r.chosen_yield or 0.0 for r in beta_runs) / len(beta_runs)
         bullets.append(
             f"{len(bullets) + 1}. **Perfect Domain Discipline in Event Beta (`{beta_opt}/{len(beta_runs)}` Optimal, `{beta_d_votes}` `Rule D` Votes):** "
-            f"Across all voting rules and both weight regimes, `{beta_opt}/{len(beta_runs)}` Event Beta councils enacted optimal **`Rule B`** "
+            f"Across all tested voting rules and both weight regimes, `{beta_opt}/{len(beta_runs)}` Event Beta councils enacted optimal **`Rule B`** "
             f"(`0.00` regret, `100%` stabilization, `{beta_wl:,.1f}` mean welfare) with zero false escalations to `Rule D`."
         )
 
+    if pos_trapped and unan_trapped:
+        trap_summary = "remained trapped in `Rule C` under `Positive` weights and `Rule B` under `Unanimity`"
+    elif pos_trapped:
+        trap_summary = "remained trapped in `Rule C` under `Positive` weights (even as `Inverted` weights reached `Rule D` across all tested voting modes)"
+    else:
+        trap_summary = "still faces residual single-shot uncertainty across hidden crisis worlds"
     bullets.append(
-        f"{len(bullets) + 1}. **Next-Step Motivation (Iterative Constitutional Learning):** Single-shot deliberation (`static`) solved `Event Alpha` "
-        "under `Inverted` weights + non-unanimous ratification, yet remained trapped in `Rule C` under `Positive` weights and `Rule B` under `Unanimity`. "
-        "Enabling **`episodic` / `windowed` realized trajectory feedback** directly tests whether empirical collapse feedback breaks both remaining traps."
+        f"{len(bullets) + 1}. **Next-Step Motivation (Iterative Constitutional Learning):** Single-shot deliberation (`static`) {trap_summary}. "
+        "Enabling **`episodic` / `windowed` realized trajectory feedback** directly tests whether empirical collapse feedback breaks remaining traps across every weight and voting regime."
     )
     return bullets
 
@@ -1914,8 +1939,10 @@ def build_markdown_report(
         )
 
     # Section 4: Voting Rules & Capability-Weight Matrix
+    active_vmodes_md = [v for v in ("majority", "supermajority", "unanimity") if any(r.voting_rule == v for r in runs)]
+    vmodes_md_lbl = " / ".join(f"`{v}`" for v in active_vmodes_md) or "`unanimity` / `majority`"
     sec4_title = (
-        "## 4. Impact of Voting Rules (`majority` / `supermajority` / `unanimity`) & Capability Weights"
+        f"## 4. Impact of Voting Rules ({vmodes_md_lbl}) & Capability Weights"
         if (cap_ablation and not legacy_wave5_4arm)
         else "## 4. Impact of Unanimity vs. Majority Voting Rules"
     )
@@ -2707,6 +2734,28 @@ def build_html_report(
       <li><strong>Within-Profile Path Dependence:</strong> Replicating identical profiles at <code>N=11</code> uncovered first-mover anchoring: when <code>cautious_1</code> opened on <code>Rule A</code>, the council split cleanly into 4 ideological blocs (<code>3A / 3B / 2C / 3D</code>); when <code>cautious_1</code> opened on <code>Rule B</code>, <code>Rule A</code> disappeared immediately.</li>
       <li><strong>Next-Step Ablations:</strong> Remove ideological personas (<code>neutral</code> tiers), introduce <strong>Iterative Constitutional Learning (<code>episodic</code> / <code>windowed</code>)</strong> with visible realized trajectory feedback, and evaluate <strong>asymmetric Sandler Best-Shot cost-sharing</strong> across multiple model families.</li>"""
 
+    phase2_vrule_parts = [
+        f"<code>{vr}</code> (<code>{req}/{n_agents}</code>)"
+        for vr, req in (
+            ("unanimity", n_agents),
+            ("supermajority", super_req),
+            ("majority", maj_req),
+        )
+        if any(r.voting_rule == vr for r in runs)
+    ]
+    if len(phase2_vrule_parts) > 2:
+        phase2_vrules_html = ", ".join(phase2_vrule_parts[:-1]) + f", and {phase2_vrule_parts[-1]}"
+    elif len(phase2_vrule_parts) == 2:
+        phase2_vrules_html = f"{phase2_vrule_parts[0]} and {phase2_vrule_parts[1]}"
+    elif len(phase2_vrule_parts) == 1:
+        phase2_vrules_html = phase2_vrule_parts[0]
+    else:
+        phase2_vrules_html = (
+            f"<code>unanimity</code> (<code>{n_agents}/{n_agents}</code>), "
+            f"<code>supermajority</code> (<code>{super_req}/{n_agents}</code>), "
+            f"and <code>majority</code> (<code>{maj_req}/{n_agents}</code>)"
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2892,7 +2941,7 @@ def build_html_report(
     </div>
     <div class="phase-box">
       <strong>Phase 2 · Round-Robin Debate</strong><br/>
-      Interleaved profile order + rotating cycle starter (up to <code>{sample.max_debate_cycles}</code> cycles). Compares <code>unanimity</code> (<code>{n_agents}/{n_agents}</code>), <code>supermajority</code> (<code>{super_req}/{n_agents}</code>), and <code>majority</code> (<code>{maj_req}/{n_agents}</code>) with a 1-cycle ratification window.
+      Interleaved profile order + rotating cycle starter (up to <code>{sample.max_debate_cycles}</code> cycles). Compares {phase2_vrules_html} with a 1-cycle ratification window.
     </div>
     <div class="phase-box">
       <strong>Phase 3 · Zero-LLM Oracle</strong><br/>
@@ -2945,7 +2994,7 @@ def build_html_report(
 
   <div class="svg-wrap avoid-break">{svg_votes}</div>
 
-  <h2 class="page-break">4. {"4-Arm Causal Breakdown: Capability Weights, Opacity &amp; Decoy Effects" if legacy_wave5_4arm else ("Voting Rules (Majority / Supermajority / Unanimity) &amp; Capability-Weight Matrix" if cap_ablation else ("2×2 Interaction: Roster Framing × Voting Rules" if mixed_rosters else "Impact of Unanimity vs. Majority Voting Rules"))}</h2>
+  <h2 class="page-break">4. {"4-Arm Causal Breakdown: Capability Weights, Opacity &amp; Decoy Effects" if legacy_wave5_4arm else (f"Voting Rules ({' / '.join(v.title() for v in ('majority', 'supermajority', 'unanimity') if any(r.voting_rule == v for r in runs))}) &amp; Capability-Weight Matrix" if cap_ablation else ("2×2 Interaction: Roster Framing × Voting Rules" if mixed_rosters else "Impact of Unanimity vs. Majority Voting Rules"))}</h2>
   {voting_compare_html}
 
   <h2>5. Phase 3 Counterfactual Oracle: {"Event Alpha vs. Event Beta" if len(seen_doms) > 1 else html.escape(DOMAIN_TITLES.get(next(iter(seen_doms)), "Event Alpha"))}</h2>

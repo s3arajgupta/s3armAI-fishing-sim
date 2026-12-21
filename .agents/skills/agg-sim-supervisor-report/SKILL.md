@@ -14,8 +14,6 @@ description: >-
 
 Turn completed `agg-sim` sweeps (`runs/<sweep_dir>/`) and/or standalone runs into a **professor-ready research briefing (`supervisor_report.md`, `supervisor_report.html`, and print-ready `supervisor_report.pdf`)**.
 
-*(For seasonal interactive CPR runs, use [fishing-sim-supervisor-report](../fishing-sim-supervisor-report/SKILL.md).)*
-
 ## References & Zero-Dependency Script
 
 - [Constitutional Report Structure & Rubric](./references/agg_report_rubric.md) — Required sections, CoT curation standards, and epoch-by-epoch Constitutional Learning metrics.

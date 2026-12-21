@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from agg_sim.aggregation import CANONICAL_FUNCTIONS, display_rule_label
-from fishing_sim.llm.base import LLMMessage, LLMResponse
+from a2a_core.llm.base import LLMMessage, LLMResponse
 
 
 _INITIAL_PREF_BY_PROFILE: dict[str, str] = {

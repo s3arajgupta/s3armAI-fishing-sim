@@ -26,13 +26,13 @@ from agg_sim.worlds.fishery import (
     FrozenParticipant,
     evaluate_counterfactual_oracle,
 )
-from fishing_sim.a2a.transport import FORBIDDEN_OUTBOUND_KEYS, InProcessA2ATransport
-from fishing_sim.llm.base import LLMClient
-from fishing_sim.llm.openai_compat import (
+from a2a_core.a2a.transport import FORBIDDEN_OUTBOUND_KEYS, InProcessA2ATransport
+from a2a_core.llm.base import LLMClient
+from a2a_core.llm.openai_compat import (
     OpenAICompatLLMClient,
     install_windows_proactor_disconnect_filter,
 )
-from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
+from a2a_core.llm.rate_limit import TokenBucketRateLimiter
 
 _install_windows_proactor_disconnect_filter = install_windows_proactor_disconnect_filter
 

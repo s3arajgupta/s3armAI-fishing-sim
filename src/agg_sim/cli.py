@@ -10,12 +10,12 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from a2a_core.cli import add_shared_llm_args, collect_llm_override
+from a2a_core.llm_config import WIRE_LOG_MODE_CHOICES, load_dotenv_file
 from agg_sim.audit import export_run_to_csv, format_trace_inspection
 from agg_sim.config import apply_weight_regime, load_constitutional_scenario
 from agg_sim.runner import ConstitutionalRunner
 from agg_sim.sweep import AggSweepCell, run_agg_sweep
-from fishing_sim.cli import add_shared_llm_args, collect_llm_override
-from fishing_sim.config.workflow_loader import WIRE_LOG_MODE_CHOICES, load_dotenv_file
 
 
 _LABEL_MODES = ["blinded", "named"]
@@ -33,11 +33,12 @@ def _add_common_args(cmd: argparse.ArgumentParser, *, is_sweep: bool = False) ->
     if is_sweep:
         cmd.add_argument(
             "--voting-rule",
+            nargs="+",
             choices=_SWEEP_VOTING_CHOICES,
-            default="all",
+            default=["all"],
             help=(
-                "Voting modes to sweep: 'all' (default — runs majority, supermajority, and unanimity automatically), "
-                "'scenario' (use each YAML's voting_rule), or a single mode (majority|supermajority|unanimity)"
+                "One or more voting modes to sweep: 'all' (default — runs majority, supermajority, and unanimity), "
+                "'scenario' (use each YAML's voting_rule), or any subset e.g. '--voting-rule majority unanimity'"
             ),
         )
     else:
@@ -62,11 +63,12 @@ def _add_common_args(cmd: argparse.ArgumentParser, *, is_sweep: bool = False) ->
     if is_sweep:
         cmd.add_argument(
             "--weight-regime",
+            nargs="+",
             choices=_SWEEP_WEIGHT_CHOICES,
-            default="all",
+            default=["all"],
             help=(
-                "Capability-weight regimes to sweep: 'all' (default — runs positive 1..K and inverted K..1 automatically), "
-                "'scenario' (use each YAML's weights as written), or a single regime (positive|inverted)"
+                "One or more capability-weight regimes to sweep: 'all' (default — positive 1..K and inverted K..1), "
+                "'scenario' (use each YAML's weights as written), or any subset e.g. '--weight-regime positive'"
             ),
         )
     else:
@@ -135,6 +137,18 @@ def build_parser() -> argparse.ArgumentParser:
 _collect_llm_override = collect_llm_override
 
 
+def _expand_sweep_choices(raw_vals: Sequence[str] | str | None, all_values: tuple[str, ...]) -> tuple[str | None, ...]:
+    if raw_vals is None:
+        return all_values
+    items = [raw_vals] if isinstance(raw_vals, str) else list(raw_vals)
+    cleaned = [str(v).strip().lower() for v in items if str(v).strip()]
+    if not cleaned or "all" in cleaned:
+        return all_values
+    if "scenario" in cleaned:
+        return (None,)
+    return tuple(dict.fromkeys(cleaned))
+
+
 def _collect_scenario_overrides(args: argparse.Namespace) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key in (
@@ -199,21 +213,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         cell_sc_ov = _collect_scenario_overrides(args)
         cell_sc_ov.pop("max_cost_usd", None)
         cell_sc_ov.pop("max_total_tokens", None)
-        sweep_voting = str(cell_sc_ov.pop("voting_rule", "all"))
-        if sweep_voting == "all":
-            voting_modes: tuple[str | None, ...] = _ALL_VOTING_MODES
-        elif sweep_voting == "scenario":
-            voting_modes = (None,)
-        else:
-            voting_modes = (sweep_voting,)
-
-        sweep_weight = str(args.weight_regime or "all")
-        if sweep_weight == "all":
-            weight_regimes: tuple[str | None, ...] = _ALL_WEIGHT_REGIMES
-        elif sweep_weight == "scenario":
-            weight_regimes = (None,)
-        else:
-            weight_regimes = (sweep_weight,)
+        raw_sweep_voting = cell_sc_ov.pop("voting_rule", ["all"])
+        voting_modes = _expand_sweep_choices(raw_sweep_voting, _ALL_VOTING_MODES)
+        weight_regimes = _expand_sweep_choices(args.weight_regime, _ALL_WEIGHT_REGIMES)
 
         cells: list[AggSweepCell] = []
         for sc_path in args.scenario:
@@ -257,7 +259,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         print(
-            f"AggSweep processed {sweep_summary['processed_this_invocation']}/{sweep_summary['planned_cells']} cell(s) | "
+            f"AggSweep processed {sweep_summary['processed_this_invocation']}/{sweep_summary['planned_cells']} cell(s) "
+            f"(total_manifest={sweep_summary['total_cells_in_manifest']}) | "
             f"status={sweep_summary['status_counts']} | chosen={sweep_summary['chosen_function_counts']} | "
             f"tokens={sweep_summary['total_tokens']} | summary={Path(sweep_summary['sweep_dir']) / 'sweep_summary.json'}"
         )

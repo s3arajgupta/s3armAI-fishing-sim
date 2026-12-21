@@ -34,7 +34,7 @@ fishing-sim sweep `
   --seeds 42 43 --max-parallel 2 --wire-log-mode compact --mock
 ```
 - Pass `--scenario` multiple times to cover all arms across identical seeds.
-- In `agg-sim sweep`, **all 3 voting modes (`majority`, `supermajority`, `unanimity`) × both capability-weight regimes (`positive` `1..K`, `inverted` `K..1`) run automatically by default** (`--voting-rule all --weight-regime all`, `6` cells per scenario × seed) so every sweep directly compares polling rules and weight alignments without per-mode YAML duplication (pass `--voting-rule <single|scenario>` or `--weight-regime <positive|inverted|scenario>` to restrict).
+- In `agg-sim sweep`, **all 3 voting modes (`majority`, `supermajority`, `unanimity`) × both capability-weight regimes (`positive` `1..K`, `inverted` `K..1`) run automatically by default** (`--voting-rule all --weight-regime all`, `6` cells per scenario × seed) so every sweep directly compares polling rules and weight alignments without per-mode YAML duplication. Both flags accept multiple values in a single command (e.g., `--voting-rule majority unanimity --weight-regime positive`). `sweep_summary.json` records both `planned_cells` (current invocation) and `total_cells_in_manifest` (total unique cells across multi-pass appends).
 - Use `--wire-log-mode compact` (or `off`) on long horizons or multi-epoch Constitutional Learning sweeps to keep `a2a_wire.jsonl` small without affecting private traces.
 
 ### 2. Shared Adaptive RPM/TPM Pacing & Windows TLS Hygiene
@@ -55,7 +55,7 @@ fishing-sim sweep `
   ```powershell
   python .agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py runs/<sweep_dir>
   ```
-- Generate a supervisor PDF briefing with [agg-sim-supervisor-report](../agg-sim-supervisor-report/SKILL.md) or [fishing-sim-supervisor-report](../fishing-sim-supervisor-report/SKILL.md).
+- Generate a supervisor PDF briefing with [agg-sim-supervisor-report](../agg-sim-supervisor-report/SKILL.md).
 
 ## Validation Checklist
 - [ ] `--mock` dry run completes all cells and writes valid `manifest.jsonl` + `sweep_summary.json`.

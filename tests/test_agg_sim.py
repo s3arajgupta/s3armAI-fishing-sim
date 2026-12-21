@@ -42,8 +42,8 @@ from agg_sim.worlds.fishery import (
     FrozenParticipant,
     evaluate_counterfactual_oracle,
 )
-from fishing_sim.a2a.transport import A2APrivacyViolationError, InProcessA2ATransport
-from fishing_sim.llm.base import LLMMessage, LLMResponse
+from a2a_core.a2a.transport import A2APrivacyViolationError, InProcessA2ATransport
+from a2a_core.llm.base import LLMMessage, LLMResponse
 
 
 def test_four_aggregation_functions_aliases_and_weight_normalization() -> None:
@@ -385,8 +385,8 @@ def test_agg_cli_run_sweep_resume_inspect_and_export(tmp_path: Path) -> None:
     assert s2["processed_this_invocation"] == 6
     assert s2["status_counts"] == {"completed": 18}
 
-    # Explicit single-mode + single-weight sweep filter works when requested.
-    sweep_single = tmp_path / "sweep_single"
+    # Explicit multi-value subset filter works in one invocation (e.g., majority + unanimity, skipping supermajority).
+    sweep_subset = tmp_path / "sweep_subset"
     assert (
         agg_cli_main(
             [
@@ -395,20 +395,53 @@ def test_agg_cli_run_sweep_resume_inspect_and_export(tmp_path: Path) -> None:
                 "configs/agg_sim/fishery_named_google_ai_studio.yaml",
                 "--voting-rule",
                 "majority",
+                "unanimity",
                 "--weight-regime",
                 "positive",
                 "--seeds",
                 "42",
                 "--sweep-dir",
-                str(sweep_single),
+                str(sweep_subset),
                 "--mock",
             ]
         )
         == 0
     )
-    s3 = json.loads((sweep_single / "sweep_summary.json").read_text(encoding="utf-8"))
-    assert s3["processed_this_invocation"] == 1
-    assert s3["status_counts"] == {"completed": 1}
+    s3 = json.loads((sweep_subset / "sweep_summary.json").read_text(encoding="utf-8"))
+    assert s3["processed_this_invocation"] == 2
+    assert s3["total_cells_in_manifest"] == 2
+    assert s3["status_counts"] == {"completed": 2}
+    sub_rows = [
+        json.loads(ln)
+        for ln in (sweep_subset / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert {r["voting_rule"] for r in sub_rows} == {"majority", "unanimity"}
+
+    # Appending another pass into the same --sweep-dir tracks total_cells_in_manifest cleanly.
+    assert (
+        agg_cli_main(
+            [
+                "sweep",
+                "--scenario",
+                "configs/agg_sim/fishery_named_google_ai_studio.yaml",
+                "--voting-rule",
+                "supermajority",
+                "--weight-regime",
+                "positive",
+                "--seeds",
+                "42",
+                "--sweep-dir",
+                str(sweep_subset),
+                "--mock",
+            ]
+        )
+        == 0
+    )
+    s4 = json.loads((sweep_subset / "sweep_summary.json").read_text(encoding="utf-8"))
+    assert s4["planned_cells"] == 1
+    assert s4["total_cells_in_manifest"] == 3
+    assert s4["status_counts"] == {"completed": 3}
 
 
 def test_abstract_acute_and_chronic_phase3_contrast_oracles_and_n5_blinded_flows(tmp_path: Path) -> None:

@@ -12,7 +12,7 @@ from agg_sim import __version__
 from agg_sim.aggregation import CANONICAL_FUNCTIONS, display_rule_label
 from agg_sim.config import BREAKTHROUGH_DOMAINS, ConstitutionalScenarioConfig
 from agg_sim.worlds.fishery import CounterfactualOracleReport
-from fishing_sim.logging.audit import (
+from a2a_core.audit import (
     _collect_git_provenance,
     _empty_usage,
     append_jsonl,

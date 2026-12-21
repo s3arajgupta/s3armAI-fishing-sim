@@ -6,7 +6,7 @@ description: Core architectural invariants for the Constitutional Aggregation & 
 
 *(Canonical mirror of [`.agents/rules/agg-sim-agents.md`](../../.agents/rules/agg-sim-agents.md). Keep both files in sync.)*
 
-Follow these invariants whenever building, modifying, or running Veil-of-Ignorance constitutional governance and Constitutional Learning simulations (Ostrom's institutional choice + Sandler's 4 active rate-aggregation technologies: `weakest_link`, `average`, `weighted_sum`, `best_shot`). Shared A2A, LLM, CoT, and CI invariants live in [`.agents/rules/fishing-sim-agents.md`](../../.agents/rules/fishing-sim-agents.md).
+Follow these invariants whenever building, modifying, or running Veil-of-Ignorance constitutional governance and Constitutional Learning simulations (Ostrom's institutional choice + Sandler's 4 active rate-aggregation technologies: `weakest_link`, `average`, `weighted_sum`, `best_shot`). Shared A2A, LLM, CoT, and CI invariants live in [`.agents/rules/a2a-core-agents.md`](../../.agents/rules/a2a-core-agents.md).
 
 ## 1. Strict Veil of Ignorance & Double-Blind Controls
 - **Never disclose hidden world equations or parameters in prompts:** Agents MUST NOT be told hidden ground-truth mechanics (`S0`, `K`, `r`, `T`, `min_survival_catch`, shock schedules, `hazard_attrition`, `breakthrough_threshold`, `breakthrough_exponent`, `collapse_threshold`) or group size `N` prior to Phase 1 roll-call. Provide ONLY a realistic common-knowledge **operational feasibility band** (`5% to 45%`, `rate_feasibility_band = (0.05, 0.45)`) so agents evaluate `Rule D (max)` against a plausible bounded envelope instead of panicking over imaginary `80%–100%` outliers.
@@ -32,6 +32,6 @@ Follow these invariants whenever building, modifying, or running Veil-of-Ignoran
   - Always save atomic `checkpoint.json` + `budget_ledger.jsonl` at every **epoch/window boundary** and keep the 4-function counterfactual oracle strictly offline for measuring **Epoch-by-Epoch Constitutional Regret Decay**.
 
 ## 4. Verification & Companion Skills
-- Always reuse shared `llm/` (`OpenAICompatLLMClient`, `TokenBucketRateLimiter`, `install_windows_proactor_disconnect_filter`) and `a2a/` primitives rather than duplicating HTTP adapters.
+- Always reuse shared `src/a2a_core/` (`OpenAICompatLLMClient`, `TokenBucketRateLimiter`, `install_windows_proactor_disconnect_filter`, `InProcessA2ATransport`, `audit`, `llm_config`, `cli`) rather than duplicating HTTP adapters or importing seasonal-game packages.
 - Every new domain simulator, amendment mode, or disclosure guard requires offline deterministic tests (roll-call failure, deadlock abort, A2A privacy/redaction guard, 4-function oracle ranking, dynamic `num_agents` scaling, zero prompt buzzword/parameter leakage, and `--mock` sweep) plus `ruff check src tests`, `mypy src`, and `pytest -v`.
 - Companion skills: [agg-sim-constitutional-lab](../../.agents/skills/agg-sim-constitutional-lab/SKILL.md) and [agg-sim-supervisor-report](../../.agents/skills/agg-sim-supervisor-report/SKILL.md) (see [`.agents/README.md`](../../.agents/README.md)).

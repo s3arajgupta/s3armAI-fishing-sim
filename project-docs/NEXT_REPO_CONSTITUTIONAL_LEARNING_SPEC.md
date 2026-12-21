@@ -17,8 +17,9 @@ Across `48` live `N = 11` Veil-of-Ignorance constitutional runs (`gemini-3.8-fla
 | **Wave 3: Neutral-Prior Ablation** | `gemini-4-hydrogen` | 8 | Stripped ideological labels (`tier_1..4`, same rates/weights) | **`2/2` Event Alpha `majority` switched to `Rule C (30.67%)`** (`5.2×` welfare, `trust +0.16`) via emergent procedural filibusters; `unanimity` fell into a Cycle-1 herding trap (`0/11` disclosures). |
 | **Wave 4: Intensified Political Urgency (2×2)** | `gemini-4-hydrogen` | 8 | Purely political urgency brief, Neutral vs. Persona | **Neutral: `3/4 Rule C`** (including first `100% unanimity` breakaway via `10/11` disclosures); **Persona: `0/4 Rule C`** (`6–5` party-line splits). |
 | **Wave 5: 4-Arm Capability-Weight & Opacity Curve** | `gemini-4-hydrogen` | 16 *(12 new + 4 Wave 4)* | `Positive (1→4)`, `Equal (w=1)`, `Inverted (4→1)`, `Opaque` (`allow_parameter_disclosure=false`) | 1. **Exact Opacity Cost:** `0` redactions (100% compliance) yet **`-80.9%` welfare (`2,663.8 → 507.8`)** & **`-0.23` majority trust (`0.91 → 0.68`)**.<br>2. **100% Correlation Tracking:** `Inverted` (`Rule C=17.39%`) drew **`0/44` `Rule C` votes**.<br>3. **First-Ever Neutral `Rule D (45%)` Votes & Decoy Effect:** `Equal (w=1)` lifted `Rule D` valuation up to `0.51` and sparked **2 neutral `Rule D` votes** (`D=0.82, 0.78`), yet fellow `45%` peers still rejected uniform `45%` draw without empirical feedback. |
+| **Wave 6: Refined 4-Rule Menu + `5%–45%` Band (`N=5` & `N=7`)** | `gemini-4-hydrogen` | 32 *(24 `N=5` + 8 `N=7`)* | `{5%, 15%, 25%, 40%}`, `Rule A..D`, `5%–45%` band, `Positive` vs. `Inverted`, dynamic `N` | 1. **First-Ever Unanimous `Rule D (40%)` Enactments (`0.00` Regret, `100%` Stab, `10,326.2` Welfare):** `4/4` `N=5` `Alpha Inverted` (`majority`/`supermajority`) AND `2/2` `N=7` `Alpha Inverted` (including **`100% unanimity` `7–0`!**) converged unanimously onto optimal `Rule D (40%)`.<br>2. **Persistent `Positive`-Weight Compromise Trap:** `8/8` `Alpha Positive` (`6/6` at `N=5`, `2/2` at `N=7`) still stopped at `Rule C` (`25%–27.35%`, `0` `Rule D` votes, `30.25–30.50` regret).<br>3. **Perfect `Event Beta` Discipline:** `16/16` locked optimal `Rule B` (`0.00` regret, `0` `Rule D` votes). |
 
-**Bottom Line (`0/48` enacted `Rule D`):** Under single-shot blind lock-in (`static`), even frontier neutral councils top out at `Rule C (30.67%)` because agents cannot observe whether their initial guess actually stabilizes the hazard or drains reserves.
+**Bottom Line:** The refined 4-rule + `5%–45%` band design unlocked single-shot `Rule D (40%)` under `Inverted` weights across `N = 5` and `N = 7`, **yet `Positive`-weight councils still stop at `Rule C (25%–27.35%)` in `8/8` runs** without empirical reserve-trajectory feedback—providing the cleanest possible testbed for Iterative Constitutional Learning!
 
 ---
 
@@ -76,11 +77,12 @@ Synthesizing our 48-run ablations and the `261218` review:
 
 ## 4. Clean New-Repo Migration Checklist
 
-When creating your brand-new repository from scratch, copy these portable assets directly:
-- **Rules & Skills:** `.agents/` (includes `.agents/README.md`, both always-on rules under `.agents/rules/`, and all 7 streamlined skills under `.agents/skills/`).
-- **Zero-Dependency Ready-to-Run Scripts (work immediately without importing old packages):**
+When creating your brand-new repository from scratch (or trimming a fork of this `agg-agents` branch), carry forward these decoupled, portable assets directly:
+- **Rules & Skills (already trimmed to the constitutional + infra core):** `.agents/` (includes `.agents/README.md`, both always-on rules `a2a-core-agents.md` + `agg-sim-agents.md`, and all 5 streamlined skills under `.agents/skills/`).
+- **Zero-Dependency Ready-to-Run Scripts (work immediately without importing any package):**
   - `.agents/skills/agg-sim-supervisor-report/scripts/generate_agg_supervisor_report.py`
-  - `.agents/skills/fishing-sim-supervisor-report/scripts/generate_supervisor_report.py`
   - `.agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py`
+- **Decoupled Core & Lab Packages (Zero `fishing_sim` Dependency!):**
+  - `src/a2a_core/` (`a2a/`, `llm/`, `llm_config.py`, `audit.py`, `cli.py`) — ready to copy as-is!
+  - `src/agg_sim/` + `configs/agg_sim/` + `tests/test_agg_sim.py` — already decoupled from `fishing_sim`! Simply delete `src/fishing_sim/`, `configs/scenarios/`, and seasonal fishery tests in the fork.
 - **Reference Docs & Literature:** `project-docs/` (including this blueprint, `CODE_QUALITY_AUDIT.md`, papers, books, and conversation reviews).
-- **Core Plumbing to Carry Forward (Clean Unified Package):** `InProcessA2ATransport` (deep JSON round-trip + privacy firewall + `wire_log_mode`), `OpenAICompatLLMClient` (`_PROVIDER_PRESETS` + `_REASONING_ADAPTERS` + `extra_body.google.thinking_config` + `install_windows_proactor_disconnect_filter`), `TokenBucketRateLimiter` (shared RPM/TPM + 429 cooldown), `redact_private_parameters`, atomic `checkpoint.json` + `budget_ledger.jsonl`, and resumable `manifest.jsonl` sweeps.

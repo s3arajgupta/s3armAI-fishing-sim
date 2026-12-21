@@ -29,7 +29,7 @@ Select an inference backend or add a new OpenAI-compatible provider dialect clea
 
 ## Procedure: Adding a New Provider Preset or Reasoning Dialect
 
-1. **Add preset metadata** to `_PROVIDER_PRESETS` in `src/fishing_sim/config/workflow_loader.py` (CLI `--provider` choices in both `fishing-sim` and `agg-sim` derive automatically from `PROVIDER_CHOICES = tuple(_PROVIDER_PRESETS.keys())`).
-2. **Add a dialect adapter** (only if payload shape differs from `nim`, `openrouter`, `openai`, `gemini`, `chat_template`, or `none`) to `_REASONING_ADAPTERS` in `src/fishing_sim/llm/openai_compat.py`.
-3. **Verify CoT extraction** in `src/fishing_sim/llm/base.py`: ensure `extract_reasoning_text()` or `split_think_tags()` captures both normal and `finish_reason="length"` truncated thinking output.
+1. **Add preset metadata** to `_PROVIDER_PRESETS` in `src/a2a_core/llm_config.py` (CLI `--provider` choices derive automatically from `PROVIDER_CHOICES = tuple(_PROVIDER_PRESETS.keys())`).
+2. **Add a dialect adapter** (only if payload shape differs from `nim`, `openrouter`, `openai`, `gemini`, `chat_template`, or `none`) to `_REASONING_ADAPTERS` in `src/a2a_core/llm/openai_compat.py`.
+3. **Verify CoT extraction** in `src/a2a_core/llm/base.py`: ensure `extract_reasoning_text()` or `split_think_tags()` captures both normal and `finish_reason="length"` truncated thinking output.
 4. **Update `.env.example`** and write offline `httpx.MockTransport` tests in `tests/test_provider_agnostic.py` verifying headers, payload, 1-shot repair (`enable_thinking_override=False`), missing-key guard, and thinking extraction.

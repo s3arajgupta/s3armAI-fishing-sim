@@ -2,9 +2,9 @@
 
 An in-process multi-agent research testbed where isolated reasoning LLMs (**Google AI Studio / Gemini**, **OpenRouter**, **NVIDIA NIM**, **OpenAI**, **NVIDIA Brev / vLLM / SGLang**, or local **Ollama**) interact behind strict JSON-RPC **Agent-to-Agent (A2A)** privacy boundaries.
 
-This repository houses **two experimental tracks** sharing one provider-agnostic LLM, rate-limiting, provenance, and audit foundation:
+This repository houses **two experimental tracks** built atop a decoupled game-agnostic core (`src/a2a_core/` — A2A privacy firewall, provider-agnostic LLM adapters, rate limiting, provenance/audit, and shared CLI helpers):
 
-1. **`agg-sim` — Constitutional Aggregation Lab (`src/agg_sim/`):** Ostrom's constitutional-choice tier + Sandler's 4 active rate-aggregation technologies (`weakest_link`, `average`, `weighted_sum`, `best_shot`) behind a double-blind **Veil of Ignorance** (`Rule A..D`, `5%–45%` feasibility band, dynamic `--num-agents N` tier scaling, abstract `Event Alpha` / `Event Beta`, Phase 1 roll-call gate, Phase 2 round-robin debate with automatic `majority`/`supermajority`/`unanimity` × `positive`/`inverted` sweeps + 1-cycle ratification window, structural non-disclosure `--hide-parameters`, and Phase 3 zero-LLM deterministic 4-function counterfactual oracle).
+1. **`agg-sim` — Constitutional Aggregation Lab (`src/agg_sim/`, zero imports from `fishing_sim`):** Ostrom's constitutional-choice tier + Sandler's 4 active rate-aggregation technologies (`weakest_link`, `average`, `weighted_sum`, `best_shot`) behind a double-blind **Veil of Ignorance** (`Rule A..D`, `5%–45%` feasibility band, dynamic `--num-agents N` tier scaling, abstract `Event Alpha` / `Event Beta`, Phase 1 roll-call gate, Phase 2 round-robin debate with multi-value `--voting-rule` & `--weight-regime` sweeps + 1-cycle ratification window, structural non-disclosure `--hide-parameters`, and Phase 3 zero-LLM deterministic 4-function counterfactual oracle).
 2. **`fishing-sim` — Seasonal Tragedy of the Commons CPR (`src/fishing_sim/`):** Multi-season renewable integer fish pool (`S0, K, r`, Hamilton largest-remainder rationing, `min_survival_catch=1` starvation stakes) with hidden individual catches, voluntary non-binding polls, ReAct local tools (`simulate_pool`, `inspect_memory`), structured private `belief` + `subjective_memory`, and atomic season checkpointing (`--resume`).
 
 *(Planning to spin up the next repository with **Iterative Constitutional Learning**? Start with [project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md](project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md) and [.agents/README.md](.agents/README.md).)*
@@ -72,7 +72,7 @@ agg-sim sweep `
   --num-agents 7 --model gemini-4-hydrogen --reasoning-effort high --rpm-limit 12 `
   --seeds 42 43 --max-parallel 2 `
   --sweep-dir runs/agg_n7_all_voting_and_weights_alpha_vs_beta
-# (Pass --voting-rule <mode|scenario> or --weight-regime <positive|inverted|scenario> to restrict.)
+# (Pass any subset of modes/weights in one command, e.g.: --voting-rule majority unanimity --weight-regime positive)
 
 # 3. Override voting rule or structural non-disclosure from CLI on any YAML:
 agg-sim run --scenario configs/agg_sim/acute_deadly_neutral_google_ai_studio.yaml `
@@ -115,22 +115,16 @@ fishing-sim export runs/<run_folder>
 
 ## 4. Supervisor PDF Reports & Standalone CSV Exports
 
-All three scripts below are **zero-dependency standalone Python utilities** (safe to copy into a brand-new repository):
+Both scripts below are **zero-dependency standalone Python utilities** (safe to copy directly into a brand-new repository):
 
 ```powershell
 # Constitutional Aggregation Lab PDF briefing (Markdown + HTML + Chrome/Edge PDF):
 python .agents/skills/agg-sim-supervisor-report/scripts/generate_agg_supervisor_report.py `
-  --title "Constitutional Aggregation Briefing (N=11)" `
+  --title "Constitutional Aggregation Briefing (N=7)" `
   --sweep runs/<agg_sweep_dir> `
   --out-dir runs/supervisor_reports/<out_name>
 
-# Seasonal fishing-sim PDF briefing (with exact DP optimum & MSY charts):
-python .agents/skills/fishing-sim-supervisor-report/scripts/generate_supervisor_report.py `
-  --title "Multi-Agent Commons Briefing" `
-  --sweep runs/<fishing_sweep_dir> `
-  --out-dir runs/supervisor_reports/<out_name>
-
-# Standalone CSV export (auto-detects agg-sim or fishing-sim, single run OR entire sweep):
+# Standalone CSV export (auto-detects agg-sim or seasonal runs, single run OR entire sweep):
 python .agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py runs/<run_or_sweep_dir>
 ```
 
@@ -146,10 +140,10 @@ python .agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py ru
 
 ## 6. Documentation & Contributor Map
 
-- **[.agents/README.md](.agents/README.md)** — 1-glance contributor index for both always-on rules and all 7 modular skills.
-- **[project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md](project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md)** — Consolidated 48-run findings & blueprint for the next repository (`episodic` + `windowed` Constitutional Learning).
-- **[src/agg_sim/CODEBASE_GUIDE.md](src/agg_sim/CODEBASE_GUIDE.md)** & **[src/agg_sim/AGENTS.md](src/agg_sim/AGENTS.md)** — Low-level `agg-sim` architecture, 13 scenario YAMLs, and invariants.
-- **[src/fishing_sim/FISHING_SIM_CODEBASE_GUIDE.md](src/fishing_sim/FISHING_SIM_CODEBASE_GUIDE.md)** & **[.agents/rules/fishing-sim-agents.md](.agents/rules/fishing-sim-agents.md)** — Low-level `fishing-sim` architecture, pool physics, and shared A2A engineering rules.
+- **[.agents/README.md](.agents/README.md)** — 1-glance contributor index for both always-on rules (`a2a-core-agents.md`, `agg-sim-agents.md`) and all 5 modular skills.
+- **[project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md](project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md)** — Consolidated empirical findings & blueprint for the next repository (`episodic` + `windowed` Constitutional Learning).
+- **[src/agg_sim/CODEBASE_GUIDE.md](src/agg_sim/CODEBASE_GUIDE.md)** & **[src/agg_sim/AGENTS.md](src/agg_sim/AGENTS.md)** — Low-level `agg-sim` + `a2a_core` architecture, 13 scenario YAMLs, and invariants.
+- **[src/fishing_sim/FISHING_SIM_CODEBASE_GUIDE.md](src/fishing_sim/FISHING_SIM_CODEBASE_GUIDE.md)** & **[.agents/rules/a2a-core-agents.md](.agents/rules/a2a-core-agents.md)** — Low-level `fishing-sim` architecture and shared `a2a_core` engineering rules.
 - **[project-docs/CODE_QUALITY_AUDIT.md](project-docs/CODE_QUALITY_AUDIT.md)** — Code audit log and refactor record.
 
 ---

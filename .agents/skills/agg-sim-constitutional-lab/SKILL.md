@@ -62,13 +62,14 @@ Empirical finding from 48 prior single-shot Veil-of-Ignorance runs (original `8%
 # 1. Offline mock verification (zero network/API calls):
 agg-sim run --scenario configs/agg_sim/acute_deadly_neutral_opaque.yaml --mock
 
-# 2. Multi-arm live sweep (automatically runs 3 voting modes x 2 weight regimes [positive & inverted]; optional --num-agents 7):
+# 2. Multi-arm live sweep (defaults to all 3 voting modes x 2 weight regimes; pass any subset e.g. --voting-rule majority unanimity):
 agg-sim sweep `
   --scenario configs/agg_sim/acute_deadly_neutral_google_ai_studio.yaml `
   --scenario configs/agg_sim/chronic_marathon_neutral_google_ai_studio.yaml `
-  --num-agents 7 --model gemini-4-hydrogen --reasoning-effort high --rpm-limit 12 `
+  --num-agents 7 --voting-rule majority unanimity `
+  --model gemini-4-hydrogen --reasoning-effort high --rpm-limit 12 `
   --seeds 42 43 --max-parallel 2 `
-  --sweep-dir runs/agg_n7_all_voting_and_weights_alpha_vs_beta
+  --sweep-dir runs/agg_n7_alpha_vs_beta
 
 # 3. Override any YAML to enforce structural non-disclosure from CLI:
 agg-sim run --scenario configs/agg_sim/acute_deadly_neutral_google_ai_studio.yaml --hide-parameters

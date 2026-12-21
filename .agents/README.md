@@ -8,8 +8,8 @@ This directory contains the portable rules, playbooks, and zero-dependency scrip
 
 | Rule File | Scope | What It Enforces |
 | :--- | :--- | :--- |
-| [fishing-sim-agents.md](./rules/fishing-sim-agents.md) | **Core shared A2A & seasonal-game invariants** | Deep JSON-RPC A2A isolation, privacy firewall (`enforce_privacy_guard=True`), provider-agnostic LLM adapters, dual CoT capture, non-misleading local tools, progressive checkpoints, Windows Proactor filter, and CI gates (`ruff`, `mypy`, `pytest`). |
-| [agg-sim-agents.md](./rules/agg-sim-agents.md) | **Constitutional Aggregation & Learning invariants** *(mirrored in `src/agg_sim/AGENTS.md`)* | Double-blind 4-rule menu (`Rule A..D`), `{5%, 15%, 25%, 40%}` tiers + `5%–45%` feasibility band, dynamic `num_agents` scaling, automatic `3 voting modes × 2 weight regimes (positive & inverted)` sweeps, neutral-tier vs. persona separation, structural non-disclosure (`allow_parameter_disclosure`), `static` / `episodic` / `windowed` Constitutional Learning with silent optimal-stop, and zero oracle leakage. |
+| [a2a-core-agents.md](./rules/a2a-core-agents.md) | **Core shared A2A & LLM invariants (`src/a2a_core/`)** | Deep JSON-RPC A2A isolation, privacy firewall (`enforce_privacy_guard=True`), provider-agnostic LLM adapters, dual CoT capture, progressive checkpoints, Windows Proactor filter, and CI gates (`ruff`, `mypy`, `pytest`). |
+| [agg-sim-agents.md](./rules/agg-sim-agents.md) | **Constitutional Aggregation & Learning invariants** *(mirrored in `src/agg_sim/AGENTS.md`)* | Double-blind 4-rule menu (`Rule A..D`), `{5%, 15%, 25%, 40%}` tiers + `5%–45%` feasibility band, dynamic `num_agents` scaling, multi-value `3 voting modes × 2 weight regimes (positive & inverted)` sweeps, neutral-tier vs. persona separation, structural non-disclosure (`allow_parameter_disclosure`), `static` / `episodic` / `windowed` Constitutional Learning with silent optimal-stop, and zero oracle leakage. |
 
 ---
 
@@ -28,19 +28,13 @@ This directory contains the portable rules, playbooks, and zero-dependency scrip
 | [experiment-sweep-orchestrator](./skills/experiment-sweep-orchestrator/SKILL.md) | Running resumable parallel multi-seed sweeps (`fishing-sim sweep` / `agg-sim sweep`) with shared RPM/TPM rate limiting, 429 cooldowns, and progressive token/USD caps. | [sweep_architecture.md](./skills/experiment-sweep-orchestrator/references/sweep_architecture.md), [sweep_runner_blueprint.py](./skills/experiment-sweep-orchestrator/examples/sweep_runner_blueprint.py) |
 | [cot-belief-instrumentation](./skills/cot-belief-instrumentation/SKILL.md) | Instrumenting dual CoT (`raw_thinking` + `thought`), structured `belief` + `memory_note` schemas, counterfactual faithfulness audits, and flat CSV exports. | **Standalone** [export_traces_csv.py](./skills/cot-belief-instrumentation/scripts/export_traces_csv.py), [trace_schema.md](./skills/cot-belief-instrumentation/references/trace_schema.md), [counterfactual_protocol.md](./skills/cot-belief-instrumentation/references/counterfactual_protocol.md) |
 
-### C. Seasonal Interactive Games Track *(CPR & Matrix Games)*
-| Skill | When to Use | Key Assets |
-| :--- | :--- | :--- |
-| [fishing-sim-game-scaffolder](./skills/fishing-sim-game-scaffolder/SKILL.md) | Scaffolding seasonal ReAct games where agents commit actions every round (Fishery CPR, Prisoner's Dilemma, Chicken, Volunteer's Dilemma, GPG Provision). | 4 game blueprints under `references/` |
-| [fishing-sim-supervisor-report](./skills/fishing-sim-supervisor-report/SKILL.md) | Generating professor-ready `fishing-sim` PDF briefings with exact DP optimal benchmarks, MSY trajectory plots, and provider billing reconciliation. | **Standalone** [generate_supervisor_report.py](./skills/fishing-sim-supervisor-report/scripts/generate_supervisor_report.py), [model_rates.json](./skills/fishing-sim-supervisor-report/references/model_rates.json) |
-
 ---
 
 ## 3. Standalone Portability Notes
 
 - **Zero-dependency scripts (work immediately in a brand-new repo):**
   - `agg-sim-supervisor-report/scripts/generate_agg_supervisor_report.py`
-  - `fishing-sim-supervisor-report/scripts/generate_supervisor_report.py`
-  - `cot-belief-instrumentation/scripts/export_traces_csv.py` (auto-detects `agg-sim` runs, `fishing-sim` runs, and full sweep folders)
+  - `cot-belief-instrumentation/scripts/export_traces_csv.py` (auto-detects `agg-sim` runs, seasonal runs, and full sweep folders)
 - **Reference blueprint (adapt imports to your new package name):**
   - `experiment-sweep-orchestrator/examples/sweep_runner_blueprint.py`
+- **Decoupled runtime core:** `src/agg_sim/` imports strictly from `src/a2a_core/` (zero imports from `fishing_sim`), so copying `src/a2a_core/`, `src/agg_sim/`, `configs/agg_sim/`, `tests/test_agg_sim.py`, `.agents/`, and `project-docs/` yields a standalone Constitutional Learning repository immediately.
