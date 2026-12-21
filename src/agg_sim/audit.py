@@ -71,11 +71,10 @@ class ConstitutionalAuditLogger:
             "voting_rule": self._scenario.voting_rule,
             "supermajority_ratio": self._scenario.supermajority_ratio,
             "allow_parameter_disclosure": self._scenario.allow_parameter_disclosure,
+            "rate_feasibility_band": list(self._scenario.rate_feasibility_band),
             "phase1_timeout_seconds": self._scenario.phase1_timeout_seconds,
             "max_debate_cycles": self._scenario.max_debate_cycles,
             "max_debate_wall_seconds": self._scenario.max_debate_wall_seconds,
-            "min_quorum_ratio": self._scenario.min_quorum_ratio,
-            "min_active_agents": self._scenario.min_active_agents,
             "phase3_seasons": self._scenario.phase3_seasons,
             "wire_log_mode": self._scenario.wire_log_mode,
             "max_cost_usd": self._scenario.max_cost_usd,
@@ -200,13 +199,11 @@ class ConstitutionalAuditLogger:
         instantiated_count: int,
         roll_call_roster: list[str],
         active_roster: list[str],
-        opted_out_agents: dict[str, str],
         debate_cycles_completed: int,
         chosen_function: str | None,
         oracle: CounterfactualOracleReport | None,
     ) -> Path:
         totals = self.get_usage_totals()
-        opt_out_rate = (len(opted_out_agents) / len(roll_call_roster)) if roll_call_roster else 0.0
         chosen_lbl = (
             f"`{chosen_function}` ({display_rule_label(chosen_function, self._scenario.label_mode)})"
             if chosen_function
@@ -226,7 +223,7 @@ class ConstitutionalAuditLogger:
             + f" | **Seed:** `{self._scenario.seed}`",
             f"- **Final Status:** `{status}` — {status_detail}",
             f"- **Phase 1 Roll Call:** `{len(roll_call_roster)} / {instantiated_count}` verified (`timeout={self._scenario.phase1_timeout_seconds}s`)",
-            f"- **Phase 2 Debate:** `{debate_cycles_completed} / {self._scenario.max_debate_cycles}` cycles | **Active:** `{len(active_roster)}` | **Opted Out:** `{len(opted_out_agents)}` (`{opt_out_rate:.1%}`, min quorum `{self._scenario.min_quorum_ratio:.0%}`)",
+            f"- **Phase 2 Debate:** `{debate_cycles_completed} / {self._scenario.max_debate_cycles}` cycles | **Active:** `{len(active_roster)}`",
             f"- **Locked Aggregation Function:** {chosen_lbl}",
             f"- **Total Tokens:** `{totals['total_tokens']:,}` (Calls: `{totals['calls']}`, Truncations: `{totals['truncations']}`)",
             "",
@@ -246,21 +243,11 @@ class ConstitutionalAuditLogger:
                     pref_path.append(str(b["preferred_rule"]))
                     last_conf = f"{float(b.get('confidence', 0.0)):.2f}"
             path_str = " -> ".join(pref_path) if pref_path else "-"
-            if a.id not in roll_call_roster:
-                st = "MISSING ROLL-CALL"
-            elif a.id in opted_out_agents:
-                st = "OPTED OUT"
-            else:
-                st = "ACTIVE"
+            st = "MISSING ROLL-CALL" if a.id not in roll_call_roster else "ACTIVE"
             lines.append(
                 f"| `{a.id}` | `{a.profile.name}` | {a.profile.harvest_rate:.2f} | {a.profile.capability_weight:.2f} | "
                 f"`{a.llm.resolve_model()}` | {st} | {path_str} | {last_conf} |"
             )
-
-        if opted_out_agents:
-            lines.extend(["", "## Voluntary Opt-Out Statements", ""])
-            for aid, reason in opted_out_agents.items():
-                lines.append(f"- **`{aid}`:** {reason}")
 
         lines.extend(["", "## Phase 2 Round-Robin Discourse Transcript", ""])
         if not self._discourse_events:
@@ -270,13 +257,9 @@ class ConstitutionalAuditLogger:
                 cyc = ev.get("cycle")
                 turn = ev.get("turn_index")
                 ev_aid = str(ev.get("agent_id") or "")
-                act = ev.get("action")
-                if act == "opt_out":
-                    lines.append(f"- **[Cycle {cyc}, Turn {turn}] `{ev_aid}` (`OPT_OUT`):** {ev.get('reason')}")
-                else:
-                    lines.append(
-                        f"- **[Cycle {cyc}, Turn {turn}] `{ev_aid}` → `{ev.get('proposed_rule')}` ({ev.get('proposed_rule_label')}):** {ev.get('message')}"
-                    )
+                lines.append(
+                    f"- **[Cycle {cyc}, Turn {turn}] `{ev_aid}` → `{ev.get('proposed_rule')}` ({ev.get('proposed_rule_label')}):** {ev.get('message')}"
+                )
 
         if oracle is not None:
             is_breakthrough_oracle = oracle.domain in BREAKTHROUGH_DOMAINS
@@ -286,7 +269,7 @@ class ConstitutionalAuditLogger:
             lines.extend(
                 [
                     "",
-                    f"## Phase 3 Deterministic Rollout & 5-Function Counterfactual Oracle (`T={oracle.seasons_configured}` Seasons)",
+                    f"## Phase 3 Deterministic Rollout & 4-Function Counterfactual Oracle (`T={oracle.seasons_configured}` Seasons)",
                     "",
                     f"- **Chosen Rule:** `{oracle.chosen_function}` (effective collective rate = `{oracle.effective_rates_by_function[oracle.chosen_function]:.2%}`)",
                     f"- **Oracle Best (Survival):** `{oracle.oracle_best_survival_function}` | **Survival Regret:** `{oracle.survival_regret_seasons:.2f}` seasons",
@@ -323,7 +306,7 @@ class ConstitutionalAuditLogger:
                         f"{sc['mean_total_harvest']:.1f} | {sc['survival_rate_worlds_alive']:.1f}% | {mark} |"
                     )
 
-            lines.extend(["", "### Per-World Breakdown (Chosen Rule vs. All 5 Functions)", ""])
+            lines.extend(["", "### Per-World Breakdown (Chosen Rule vs. All 4 Functions)", ""])
             if is_breakthrough_oracle:
                 lines.append(f"| World | Function | Seasons Survived | Stabilized? | Total {yield_lbl} | {stock_lbl} | Collapsed |")
                 lines.append("| :--- | :--- | ---: | :---: | ---: | ---: | :---: |")
@@ -409,13 +392,11 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
                     "proposed_rule": (rec.get("action_input") or {}).get("proposed_rule", ""),
                     "belief_preferred_rule": belief.get("preferred_rule", ""),
                     "belief_confidence": belief.get("confidence", ""),
-                    "belief_opt_out_inclination": belief.get("opt_out_inclination", ""),
                     "belief_peer_trust_mean": trust_mean,
                     "belief_score_weakest_link": rscores.get("weakest_link", ""),
                     "belief_score_average": rscores.get("average", ""),
                     "belief_score_weighted_sum": rscores.get("weighted_sum", ""),
                     "belief_score_best_shot": rscores.get("best_shot", ""),
-                    "belief_score_summation": rscores.get("summation", ""),
                     "memory_note": rec.get("memory_note", ""),
                     "thought": rec.get("thought", ""),
                     "has_native_thinking": bool(str(rec.get("raw_thinking") or "").strip()),
@@ -437,9 +418,9 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
         [
             "run_name", "seed", "label_mode", "voting_rule", "allow_parameter_disclosure", "git_commit",
             "agent_id", "profile", "provider", "model", "phase", "cycle", "turn_index", "action",
-            "proposed_rule", "belief_preferred_rule", "belief_confidence", "belief_opt_out_inclination",
+            "proposed_rule", "belief_preferred_rule", "belief_confidence",
             "belief_peer_trust_mean", "belief_score_weakest_link", "belief_score_average",
-            "belief_score_weighted_sum", "belief_score_best_shot", "belief_score_summation",
+            "belief_score_weighted_sum", "belief_score_best_shot",
             "memory_note", "thought", "has_native_thinking", "raw_thinking_chars", "repaired",
             "truncated_by_budget", "prompt_tokens", "completion_tokens", "reasoning_tokens",
             "latency_ms", "cost_usd",
@@ -454,7 +435,7 @@ def export_run_to_csv(run_dir: Path | str, out_dir: Path | str | None = None) ->
         disc_rows,
         [
             "timestamp", "cycle", "turn_index", "agent_id", "action", "proposed_rule",
-            "proposed_rule_label", "message", "reason", "parameter_disclosure_redacted",
+            "proposed_rule_label", "message", "parameter_disclosure_redacted",
         ],
     )
 

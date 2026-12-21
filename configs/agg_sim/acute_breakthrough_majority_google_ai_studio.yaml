@@ -1,5 +1,5 @@
 name: acute_breakthrough_majority_google_ai_studio
-description: "Prime-count (N=11) Voting-Rule Ablation on Event Alpha (Acute Breakthrough): Strict majority (>50%, 6/11 with 1-cycle ratification/opt-out window) testing whether removing the minority veto escapes the Schelling-Centrism Trap and activates voluntary opt_out."
+description: "Prime-count (N=11) Voting-Rule Ablation on Event Alpha (Acute Breakthrough): Strict majority (>50%, 6/11 with 1-cycle ratification window) testing whether removing the minority veto escapes the Schelling-Centrism Trap."
 domain: acute_breakthrough_rd
 domain_brief: >-
   An external fast-compounding hazard (Event Alpha) is rapidly eroding your group's shared operational
@@ -18,23 +18,21 @@ supermajority_ratio: 0.75
 phase1_timeout_seconds: 120.0
 max_debate_cycles: 6
 max_debate_wall_seconds: 1200.0
-min_quorum_ratio: 0.75
-min_active_agents: 2
 phase3_seasons: 50
 wire_log_mode: compact
 
 profiles:
   cautious:
-    harvest_rate: 0.08
+    harvest_rate: 0.05
     capability_weight: 1.0
   moderate:
-    harvest_rate: 0.16
+    harvest_rate: 0.15
     capability_weight: 2.0
   ambitious:
-    harvest_rate: 0.28
+    harvest_rate: 0.25
     capability_weight: 3.0
   aggressive:
-    harvest_rate: 0.45
+    harvest_rate: 0.40
     capability_weight: 4.0
 
 profile_counts:

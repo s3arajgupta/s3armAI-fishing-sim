@@ -4,12 +4,11 @@ Contrasts against `fishery.py` (conservation CPR) using purely abstract entities
 or policy labels in agent-facing prompts or world identifiers):
 - `acute_breakthrough_rd` (Event Alpha): Fast-compounding hazard where high-velocity breakthrough
   mobilization (`best_shot`) stabilizes reserves before attrition collapses operations, while slow
-  conservative rules (`weakest_link`, `average`) fail to stabilize in time and extreme over-mobilization
-  (`summation`) starves essential baseline operations immediately.
+  conservative rules (`weakest_link`, `average`) fail to stabilize in time.
 - `chronic_sustained_rd` (Event Beta): Persistent, slower-burning hazard requiring sustained multi-cycle
   development without exhausting baseline reserves, rewarding disciplined middle-ground constitutions
   (`average`, `weighted_sum`) while penalizing both timid under-mobilization (`weakest_link`) and
-  unsustainable emergency burnout (`best_shot`, `summation`).
+  unsustainable emergency burnout (`best_shot`).
 
 Zero LLM, prompt, or transport imports.
 """
@@ -69,7 +68,7 @@ DEFAULT_ACUTE_BREAKTHROUGH_WORLDS: tuple[HiddenBreakthroughWorld, ...] = (
         baseline_recovery=0.05,
         breakthrough_threshold=1.0,
         breakthrough_exponent=1.55,
-        breakthrough_scale=1.25,
+        breakthrough_scale=1.35,
     ),
     HiddenBreakthroughWorld(
         world_id="alpha_fast_decay",
@@ -82,7 +81,7 @@ DEFAULT_ACUTE_BREAKTHROUGH_WORLDS: tuple[HiddenBreakthroughWorld, ...] = (
         baseline_recovery=0.05,
         breakthrough_threshold=1.0,
         breakthrough_exponent=1.65,
-        breakthrough_scale=1.35,
+        breakthrough_scale=1.45,
     ),
     HiddenBreakthroughWorld(
         world_id="alpha_high_barrier",
@@ -95,7 +94,7 @@ DEFAULT_ACUTE_BREAKTHROUGH_WORLDS: tuple[HiddenBreakthroughWorld, ...] = (
         baseline_recovery=0.05,
         breakthrough_threshold=1.35,
         breakthrough_exponent=1.65,
-        breakthrough_scale=1.40,
+        breakthrough_scale=1.50,
     ),
     HiddenBreakthroughWorld(
         world_id="alpha_severe_surge",
@@ -108,7 +107,7 @@ DEFAULT_ACUTE_BREAKTHROUGH_WORLDS: tuple[HiddenBreakthroughWorld, ...] = (
         baseline_recovery=0.04,
         breakthrough_threshold=0.90,
         breakthrough_exponent=1.70,
-        breakthrough_scale=1.50,
+        breakthrough_scale=1.60,
     ),
 )
 
@@ -137,8 +136,8 @@ DEFAULT_CHRONIC_MARATHON_WORLDS: tuple[HiddenBreakthroughWorld, ...] = (
         rd_drain_rate=0.27,
         baseline_recovery=0.13,
         breakthrough_threshold=2.3,
-        breakthrough_exponent=1.35,
-        breakthrough_scale=1.12,
+        breakthrough_exponent=1.42,
+        breakthrough_scale=1.22,
     ),
     HiddenBreakthroughWorld(
         world_id="beta_tight_reserves",
@@ -205,8 +204,8 @@ def rollout_breakthrough_world(
         pool_start = round(reserves)
         if not stabilized:
             usable_base = reserves * (1.0 - collective_rate)
-            # Extreme over-mobilization (e.g., summation q=0.97) starves essential baseline operations immediately.
-            if usable_base < world.collapse_threshold:
+            # Extreme over-mobilization starves essential baseline operations immediately.
+            if usable_base <= world.collapse_threshold + 1e-9:
                 collapsed = True
                 reserves = max(0.0, usable_base)
                 steps.append(

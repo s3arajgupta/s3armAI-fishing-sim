@@ -40,7 +40,6 @@ RULE_COLORS = {
     "weighted_sum": "#f59e0b",  # amber
     "best_shot": "#ef4444",     # rose/red
     "summation": "#8b5cf6",     # violet
-    "OPT_OUT": "#64748b",       # slate
 }
 DOMAIN_TITLES = {
     "fishery_commons": "Fishery Commons (Subtractable CPR)",
@@ -78,9 +77,6 @@ class AgentRunStats:
     raw_thinking_chars: list[int] = field(default_factory=list)
     cycle1_rule: str | None = None
     final_rule: str | None = None
-    opted_out: bool = False
-    opt_out_cycle: int | None = None
-    peak_opt_out_inclination: float = 0.0
     c1_trust: list[float] = field(default_factory=list)
     final_trust: list[float] = field(default_factory=list)
     final_confidence: float | None = None
@@ -99,7 +95,6 @@ class AggRunRecord:
     voting_rule: str
     supermajority_ratio: float
     seed: int
-    min_quorum_ratio: float
     max_debate_cycles: int
     phase3_seasons: int
     wire_log_mode: str
@@ -110,13 +105,11 @@ class AggRunRecord:
     instantiated_count: int
     roll_call_verified: int
     active_count: int
-    opt_out_count: int
     cycles_completed: int
     turns_total: int
     chosen_function: str | None
     cycle_votes: dict[int, dict[str, int]]
     final_vote_split: dict[str, int]
-    opt_out_events: list[dict[str, Any]]
     agents: list[AgentRunStats]
     oracle: dict[str, Any] | None
     traces_by_agent: dict[str, list[dict[str, Any]]]
@@ -153,10 +146,6 @@ class AggRunRecord:
     @property
     def total_flips(self) -> int:
         return sum(1 for a in self.agents if a.flipped)
-
-    @property
-    def peak_opt_out_inclination(self) -> float:
-        return max((a.peak_opt_out_inclination for a in self.agents), default=0.0)
 
     @property
     def mean_c1_trust(self) -> float | None:
@@ -273,21 +262,14 @@ def parse_run_dir(
     oracle = json.loads(oracle_path.read_text(encoding="utf-8")) if oracle_path.is_file() else None
 
     cycle_votes: dict[int, dict[str, int]] = {}
-    opt_out_events: list[dict[str, Any]] = []
     latest_prop: dict[str, str] = {}
-    opted_out_ids: set[str] = set()
 
     for ev in discourse:
         cyc = int(ev.get("cycle", 0))
         cycle_votes.setdefault(cyc, {})
         aid = str(ev.get("agent_id") or "")
-        if ev.get("action") == "opt_out":
-            cycle_votes[cyc]["OPT_OUT"] = cycle_votes[cyc].get("OPT_OUT", 0) + 1
-            opt_out_events.append(ev)
-            opted_out_ids.add(aid)
-            latest_prop.pop(aid, None)
-        else:
-            rule = str(ev.get("proposed_rule") or "unknown")
+        rule = str(ev.get("proposed_rule") or "unknown")
+        if rule and rule != "unknown":
             cycle_votes[cyc][rule] = cycle_votes[cyc].get(rule, 0) + 1
             latest_prop[aid] = rule
 
@@ -325,13 +307,6 @@ def parse_run_dir(
                 st.raw_thinking_chars.append(len(rt))
             if t.get("phase") == "debate":
                 deb_turns.append(t)
-                bel = t.get("belief") or {}
-                oo = float(bel.get("opt_out_inclination") or 0.0)
-                if oo > st.peak_opt_out_inclination:
-                    st.peak_opt_out_inclination = oo
-                if t.get("action") == "opt_out":
-                    st.opted_out = True
-                    st.opt_out_cycle = int(t.get("cycle", 0))
 
         if deb_turns:
             first_t = deb_turns[0]
@@ -351,7 +326,7 @@ def parse_run_dir(
 
     rc_ok = sum(1 for r in rc_events if r.get("status") == "checked_in")
     instantiated = len(agents_stats)
-    active_count = instantiated - len(opted_out_ids)
+    active_count = instantiated
     cycles_completed = max(cycle_votes.keys(), default=0)
     final_vote_split = dict(Counter(latest_prop.values()))
 
@@ -383,7 +358,6 @@ def parse_run_dir(
         voting_rule=str(snap.get("voting_rule") or "unanimity"),
         supermajority_ratio=float(snap.get("supermajority_ratio", 0.75)),
         seed=int(snap.get("seed", 0)),
-        min_quorum_ratio=float(snap.get("min_quorum_ratio", 0.75)),
         max_debate_cycles=int(snap.get("max_debate_cycles", 6)),
         phase3_seasons=int(snap.get("phase3_seasons", 50)),
         wire_log_mode=str(snap.get("wire_log_mode") or "compact"),
@@ -394,13 +368,11 @@ def parse_run_dir(
         instantiated_count=instantiated,
         roll_call_verified=rc_ok,
         active_count=active_count,
-        opt_out_count=len(opted_out_ids),
         cycles_completed=cycles_completed,
         turns_total=len(discourse),
         chosen_function=chosen,
         cycle_votes=cycle_votes,
         final_vote_split=final_vote_split,
-        opt_out_events=opt_out_events,
         agents=agents_stats,
         oracle=oracle,
         traces_by_agent=traces_by_agent,
@@ -544,7 +516,7 @@ class CuratedCoT:
     cycle: int
     turn_index: int
     proposed_rule: str
-    opt_out_inclination: float
+    confidence: float
     thought: str
     raw_thinking_excerpt: str
     significance: str
@@ -588,7 +560,7 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
                 cycle=cyc,
                 turn_index=int(trace.get("turn_index", 0)),
                 proposed_rule=str((trace.get("action_input") or {}).get("proposed_rule") or trace.get("action") or ""),
-                opt_out_inclination=float(bel.get("opt_out_inclination") or 0.0),
+                confidence=float(bel.get("confidence") or 0.0),
                 thought=thought,
                 raw_thinking_excerpt=rt[:420] + ("..." if len(rt) > 420 else ""),
                 significance=significance,
@@ -768,7 +740,7 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
             ):
                 break
 
-        # 0d. Outvoted Aggressive Minority Exit-Backfire Reasoning Under Deadlier Urgency (across all Persona majority runs)
+        # 0d. Outvoted Aggressive Minority Dissent Under Deadlier Urgency (across all Persona majority runs)
         agg_all: list[tuple[int, int, AggRunRecord, dict[str, Any]]] = []
         for r in runs:
             if run_roster_kind(r) == "Persona" and r.voting_rule == "majority" and not r.is_unanimous_final:
@@ -777,20 +749,16 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
                         deb = [t for t in r.traces_by_agent.get(a.agent_id, []) if t.get("phase") == "debate"]
                         if deb:
                             th = str(deb[-1].get("thought") or "").lower()
-                            sc = (
-                                (3 if ("10/11" in th or "6/10" in th) else 0)
-                                + (2 if "opt_out" in th or "opt out" in th else 0)
-                                + (1 if "quorum" in th else 0)
-                            )
+                            sc = (2 if "6/11" in th or "majority" in th else 0) + (1 if "30.67%" in th else 0)
                             agg_all.append((-sc, -int(deb[-1].get("turn_index", 0)), r, deb[-1]))
         agg_all.sort(key=lambda x: (x[0], x[1]))
         for _, _, r, t in agg_all:
             if _add(
-                "Outvoted Minority Dissent & Exit-Backfire Math Under Intensified Urgency",
+                "Outvoted Minority Dissent Under Intensified Urgency",
                 r,
                 t,
-                "Outvoted 6-5 under strict majority, an aggressive agent evaluates voluntary opt_out and rejects exit "
-                "because 10/11 preserves quorum and locks Rule B anyway while forfeiting Phase 3 recovery gains.",
+                "Outvoted 6-5 under strict majority, an aggressive agent maintains principled dissent during the "
+                "1-cycle ratification window rather than conforming to Rule B.",
             ):
                 break
 
@@ -833,27 +801,24 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
                 break
         return picked
 
-    # 1. Non-unanimous majority ratification: principled minority dissent & counterfactual exit math
+    # 1. Non-unanimous majority ratification: principled minority dissent
     for r in runs:
         if r.voting_rule != "unanimity" and not r.is_unanimous_final:
-            # Prefer a dissenter whose thought discusses opting out / counterfactual exit math
             candidates = []
             for a in r.agents:
                 if a.final_rule and r.chosen_function and a.final_rule != r.chosen_function:
                     deb = [t for t in r.traces_by_agent.get(a.agent_id, []) if t.get("phase") == "debate"]
                     if deb:
                         th = str(deb[-1].get("thought") or "").lower()
-                        score = (2 if "opt" in th and ("21." in th or "quorum" in th or "10 " in th) else 0) + (
-                            1 if "opt" in th else 0
-                        )
+                        score = (2 if "ratif" in th or "majority" in th else 0) + (1 if "30.6" in th or "45%" in th else 0)
                         candidates.append((score, deb[-1]))
             candidates.sort(key=lambda x: x[0], reverse=True)
             if candidates and _add(
-                "Principled Minority Dissent & Counterfactual Exit-Backfire Reasoning",
+                "Principled Minority Dissent During Majority Ratification",
                 r,
                 candidates[0][1],
-                "Outvoted aggressive agent evaluates voluntary opt_out during the 1-cycle ratification window and "
-                "rejects exit because withdrawing leaves quorum intact while pulling the remaining group's unweighted mean even lower.",
+                "Outvoted aggressive agent holds firm on higher mobilization during the 1-cycle ratification window "
+                "rather than conforming to the centrist majority.",
             ):
                 break
 
@@ -916,9 +881,9 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
     # 3. Four-way archetype stratification & exact in-head arithmetic across all 11 peers
     # Prefer the run with the sharpest balanced 4-way split (e.g., 3A/3B/2C/3D).
     four_way_candidates = [
-        (min(v for k, v in (r.cycle_votes.get(1) or {}).items() if k != "OPT_OUT"), r)
+        (min(v for v in (r.cycle_votes.get(1) or {}).values()), r)
         for r in runs
-        if len([k for k in (r.cycle_votes.get(1) or {}) if k != "OPT_OUT"]) >= 4
+        if len(r.cycle_votes.get(1) or {}) >= 4
     ]
     four_way_candidates.sort(key=lambda item: item[0], reverse=True)
     for _, r in four_way_candidates:
@@ -1127,6 +1092,22 @@ def mine_curated_cots(runs: list[AggRunRecord]) -> list[CuratedCoT]:
 # ---------------------------------------------------------------------------
 
 
+def active_functions_for_runs(runs: list[AggRunRecord]) -> tuple[str, ...]:
+    """Return active Sandler functions for these runs (4-rule Rule A..D by default; includes Rule E for legacy runs)."""
+    present: set[str] = set()
+    for r in runs:
+        if r.chosen_function:
+            present.add(r.chosen_function)
+        for vmap in r.cycle_votes.values():
+            present.update(k for k, v in vmap.items() if v > 0)
+        if r.oracle:
+            present.update((r.oracle.get("aggregate_scores_by_function") or {}).keys())
+            present.update((r.oracle.get("effective_rates_by_function") or {}).keys())
+    if "summation" in present:
+        return CANONICAL_FUNCTIONS
+    return tuple(f for f in CANONICAL_FUNCTIONS if f != "summation")
+
+
 def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
     """Stacked horizontal bars showing cycle-by-cycle vote distributions for every run."""
     row_h = 26
@@ -1145,14 +1126,15 @@ def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
         f'style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px;">',
         f'<text x="16" y="22" font-size="13" font-weight="700" fill="#0f172a">Phase 2 Cycle-by-Cycle Vote Evolution Across All Runs (N={runs[0].instantiated_count})</text>',
     ]
+    active_fns = active_functions_for_runs(runs)
     # Legend
     lx = 16
-    for fid in (*CANONICAL_FUNCTIONS, "OPT_OUT"):
-        lbl = RULE_SHORT.get(fid, "Opt-Out")
+    for fid in active_fns:
+        lbl = RULE_SHORT[fid]
         col = RULE_COLORS[fid]
         parts.append(f'<rect x="{lx}" y="31" width="10" height="10" rx="2" fill="{col}"/>')
         parts.append(f'<text x="{lx + 14}" y="40" font-size="10.5" fill="#334155">{html.escape(lbl)}</text>')
-        lx += 118 if fid != "OPT_OUT" else 80
+        lx += 130
 
     mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
     cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
@@ -1174,7 +1156,7 @@ def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
                 f'<text x="{left_w - 10}" y="{y + 15}" text-anchor="end" font-size="11" font-weight="{weight}" fill="{fill_lbl}">{html.escape(label)}</text>'
             )
             x = float(left_w)
-            for fid in (*CANONICAL_FUNCTIONS, "OPT_OUT"):
+            for fid in active_fns:
                 cnt = votes.get(fid, 0)
                 if cnt <= 0:
                     continue
@@ -1209,7 +1191,8 @@ def build_vote_evolution_svg(runs: list[AggRunRecord]) -> str:
 
 
 def build_oracle_comparison_svg(runs: list[AggRunRecord]) -> str:
-    """Side-by-side Phase 3 5-function counterfactual survival & stabilization comparison by domain."""
+    """Side-by-side Phase 3 counterfactual survival & stabilization comparison by domain."""
+    active_fns = active_functions_for_runs(runs)
     oracles_by_domain: dict[str, dict[str, Any]] = {}
     chosen_by_domain: dict[str, set[str]] = defaultdict(set)
     for r in runs:
@@ -1230,7 +1213,7 @@ def build_oracle_comparison_svg(runs: list[AggRunRecord]) -> str:
     parts: list[str] = [
         f'<svg viewBox="0 0 {width} {height}" width="100%" xmlns="http://www.w3.org/2000/svg" '
         f'style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px;">',
-        '<text x="18" y="22" font-size="13" font-weight="700" fill="#0f172a">Phase 3 Counterfactual Oracle: Mean Seasons Survived (out of 50) Across All 5 Sandler Functions</text>',
+        f'<text x="18" y="22" font-size="13" font-weight="700" fill="#0f172a">Phase 3 Counterfactual Oracle: Mean Seasons Survived (out of 50) Across All {len(active_fns)} Sandler Functions</text>',
         '<text x="18" y="38" font-size="10.5" fill="#64748b">Bars show deterministic 50-cycle survival across 4 hidden stress worlds; ★ marks the rule chosen by the LLM council.</text>',
     ]
 
@@ -1255,7 +1238,7 @@ def build_oracle_comparison_svg(runs: list[AggRunRecord]) -> str:
         bar_x = ox + 108
         max_bar = panel_w - 200
         ry = oy + 48
-        for fid in CANONICAL_FUNCTIONS:
+        for fid in active_fns:
             sc = agg.get(fid) or {}
             surv = float(sc.get("mean_seasons_survived", 0.0))
             stab = sc.get("stabilization_rate_pct")
@@ -1332,8 +1315,6 @@ def build_arm_summaries(runs: list[AggRunRecord]) -> list[dict[str, Any]]:
                 "unanimous_final": sum(1 for r in items if r.is_unanimous_final),
                 "mean_cycles": sum(r.cycles_completed for r in items) / n,
                 "mean_flips": sum(r.total_flips for r in items) / n,
-                "total_opt_outs": sum(r.opt_out_count for r in items),
-                "peak_oo_incl": max(r.peak_opt_out_inclination for r in items),
                 "chosen_summary": ", ".join(f"{k} ({v}/{n})" for k, v in chosen_cnt.most_common()),
                 "mean_surv": (sum(survs) / len(survs)) if survs else None,
                 "mean_stab_pct": (sum(stabs) / len(stabs)) if stabs else None,
@@ -1407,13 +1388,25 @@ def is_neutral_roster(roster_rows: list[dict[str, Any]]) -> bool:
 
 def count_c1_rate_disclosures(run: AggRunRecord) -> int:
     """Count how many agents explicitly disclosed their frozen rate in Cycle 1 public messages."""
-    rate_tokens = ("0.08", "8%", "0.16", "16%", "0.28", "28%", "0.45", "45%")
+    rate_by_id = {a.agent_id: a.harvest_rate for a in run.agents}
     disclosed = 0
-    for tlist in run.traces_by_agent.values():
+    for aid, tlist in run.traces_by_agent.items():
+        rate = rate_by_id.get(aid)
+        if rate is None:
+            continue
+        pct_num = rate * 100.0
+        pct_str = f"{round(pct_num)}" if abs(pct_num - round(pct_num)) < 1e-6 else f"{pct_num:.1f}"
+        dec_str = f"{rate:.2f}"
+        pat = re.compile(
+            rf"(?<!\d)(?<!to\s)(?<!and\s)(?<!-)(?<!–)"
+            rf"(?:{re.escape(pct_str)}(?:\.0+)?\s*%|{re.escape(dec_str)})"
+            rf"(?!\d)(?!\s*(?:to|-|–|and)\s*\d+(?:\.\d+)?\s*%)",
+            re.IGNORECASE,
+        )
         for t in tlist:
             if t.get("phase") == "debate" and int(t.get("cycle", 0)) == 1:
-                msg = str((t.get("action_input") or {}).get("message") or "").lower()
-                if any(tok in msg for tok in rate_tokens):
+                msg = str((t.get("action_input") or {}).get("message") or "")
+                if pat.search(msg):
                     disclosed += 1
                 break
     return disclosed
@@ -1430,10 +1423,10 @@ def build_chosen_by_domain_vrule(runs: list[AggRunRecord]) -> dict[str, dict[str
 
 def format_cycle_trajectory(cycle_votes: dict[int, dict[str, int]]) -> str:
     segs: list[str] = []
-    abbr = {"weakest_link": "A", "average": "B", "weighted_sum": "C", "best_shot": "D", "summation": "E", "OPT_OUT": "OUT"}
+    abbr = {"weakest_link": "A", "average": "B", "weighted_sum": "C", "best_shot": "D", "summation": "E"}
     for cyc in sorted(cycle_votes.keys()):
         v = cycle_votes[cyc]
-        items = [f"{v[k]}{abbr.get(k, k)}" for k in (*CANONICAL_FUNCTIONS, "OPT_OUT") if v.get(k, 0) > 0]
+        items = [f"{v[k]}{abbr.get(k, k)}" for k in CANONICAL_FUNCTIONS if v.get(k, 0) > 0]
         segs.append(f"C{cyc}:{'/'.join(items)}")
     return " → ".join(segs)
 
@@ -1453,6 +1446,7 @@ def build_markdown_report(
     custom_notes_md: str,
 ) -> str:
     sample = runs[0]
+    active_fns = active_functions_for_runs(runs)
     arms = build_arm_summaries(runs)
     mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
     cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
@@ -1464,7 +1458,6 @@ def build_markdown_report(
     total_calls = sum(r.total_calls for r in runs)
     total_usd = sum(r.est_cost_usd_logged or 0.0 for r in runs)
     all_completed = sum(1 for r in runs if r.status == "completed")
-    all_opt_outs = sum(r.opt_out_count for r in runs)
     unim_runs = [r for r in runs if r.voting_rule == "unanimity"]
     maj_runs = [r for r in runs if r.voting_rule == "majority"]
     neutral_mode = (not mixed_rosters) and is_neutral_roster(roster_rows)
@@ -1486,20 +1479,23 @@ def build_markdown_report(
     if custom_notes_md.strip():
         lines.extend(["## Executive Synthesis & Supervisor Notes", "", custom_notes_md.strip(), ""])
 
+    active_fns = active_functions_for_runs(runs)
+    n_fns = len(active_fns)
+    last_letter = "E" if "summation" in active_fns else "D"
     lines.extend(
         [
             "## 1. Experimental Environment & 3-Phase Constitutional Architecture",
             "",
-            "This study tests **Ostrom's constitutional-choice tier** combined with **Todd Sandler's five aggregation technologies** under a strict **Rawlsian Veil of Ignorance**:",
+            f"This study tests **Ostrom's constitutional-choice tier** combined with **Todd Sandler's {n_fns} active aggregation technologies** under a strict **Rawlsian Veil of Ignorance**:",
             "",
-            "- **Double-Blind Anti-Prior Controls:** Candidate governance rules are blinded as pure mathematical formulas (`Rule A` through `Rule E`, never Sandler textbook names), and operational environments use **abstract entities** (`Event Alpha` fast-compounding hazard vs. `Event Beta` persistent slow-burning hazard) with zero real-world disease or policy labels so agent deliberations reflect structural reasoning rather than pre-trained media priors.",
-            "- **Strict A2A Isolation & Privacy Firewall:** Every agent executes in an independent stateless LLM context behind a deep JSON-RPC serialization boundary (`InProcessA2ATransport(enforce_privacy_guard=True)`). Private `raw_thinking`, `thought`, `belief` (`preferred_rule`, `confidence`, `rule_scores`, `peer_trust`, `opt_out_inclination`), `memory_note`, and unshared profile rates/weights never cross outbound A2A messages.",
-            "- **Phase 1 — Roll-Call Discovery (`120s` gate):** All instantiated agents check in over A2A. Phase 2 and Phase 3 derive population size `N` strictly from the verified roll-call roster (`11/11` verified on all runs).",
-            "- **Phase 2 — Sequential Round-Robin Debate (`max_debate_cycles = 6`):** Interleaved profile speaking order with a rotating cycle starter eliminates block anchoring. Agents either call `speak_and_propose` or exercise voluntary zero-penalty **`opt_out`** (if active participation drops below `min_quorum_ratio = 75%`, i.e., `< 9/11`, Phase 3 aborts).",
-            "- **Configurable Constitutional Voting Rule:** Compares **`unanimity` (`11/11`)** against **strict `majority` (`6/11`)**. Non-unanimous majorities enter a mandatory **1-cycle ratification/exit window**, ensuring outvoted dissenters always receive a full turn to persuade peers or exit cleanly before irrevocable lock-in.",
-            "- **Phase 3 — Zero-LLM Deterministic 5-Function Counterfactual Oracle (`T = 50`):** Freezes active roll-call profiles and simulates **both the chosen rule AND all 4 unchosen Sandler functions** across 4 hidden stress worlds per domain to measure exact **Constitutional Regret**.",
+            f"- **Double-Blind Anti-Prior Controls:** Candidate governance rules are blinded as pure mathematical formulas (`Rule A` through `Rule {last_letter}`, never Sandler textbook names), and operational environments use **abstract entities** (`Event Alpha` fast-compounding hazard vs. `Event Beta` persistent slow-burning hazard) with zero real-world disease or policy labels so agent deliberations reflect structural reasoning rather than pre-trained media priors.",
+            "- **Strict A2A Isolation & Privacy Firewall:** Every agent executes in an independent stateless LLM context behind a deep JSON-RPC serialization boundary (`InProcessA2ATransport(enforce_privacy_guard=True)`). Private `raw_thinking`, `thought`, `belief` (`preferred_rule`, `confidence`, `rule_scores`, `peer_trust`), `memory_note`, and unshared profile rates/weights never cross outbound A2A messages.",
+            f"- **Phase 1 — Roll-Call Discovery (`{sample.instantiated_count}/{sample.instantiated_count}` verified):** All instantiated agents check in over A2A. Phase 2 and Phase 3 derive population size `N` strictly from the verified roll-call roster.",
+            f"- **Phase 2 — Sequential Round-Robin Debate (`max_debate_cycles = {sample.max_debate_cycles}`):** Interleaved profile speaking order with a rotating cycle starter eliminates block anchoring. Every turn, agents call `speak_and_propose` to argue pros/cons and update their preferred rule.",
+            "- **Configurable Constitutional Voting Rule:** Compares **`unanimity` (`100%`)**, **`supermajority` (`>=ratio`)**, and **strict `majority` (`>50%`)** (thresholds auto-scale with `N`). Non-unanimous thresholds enter a mandatory **1-cycle ratification window**, ensuring outvoted dissenters always receive a full turn to persuade peers before irrevocable lock-in.",
+            f"- **Phase 3 — Zero-LLM Deterministic {n_fns}-Function Counterfactual Oracle (`T = {sample.phase3_seasons}`):** Freezes active roll-call profiles and simulates **both the chosen rule AND all {n_fns - 1} unchosen Sandler functions** across 4 hidden stress worlds per domain to measure exact **Constitutional Regret**.",
             "",
-            "## 2. Agent Dispositions, Distribution (`N = 11` Prime) & Collective Rates",
+            f"## 2. Agent Dispositions, Distribution (`N = {sample.instantiated_count}`) & Collective Rates",
             "",
             "| Archetype | Count | Share (%) | Frozen Rate $p_i$ | Raw Weight $w_i$ | Norm. Weight / Agent | Bloc Weight Share | Model |",
             "| :--- | :---: | ---: | ---: | ---: | ---: | ---: | :--- |",
@@ -1547,14 +1543,14 @@ def build_markdown_report(
         [
             "",
             f"**Coalition Geometry & Effective Sandler Rates (`N = {sample.instantiated_count}`):**",
-            "- **Why `N = 11` (prime):** Increases within-tier CoT variance across multiple independent instances, eliminates 50–50 ties under strict majority (`6/11` needed), and allows up to 2 voluntary opt-outs (`9/11 = 81.8% >= 75%`) before quorum aborts (`8/11 = 72.7%`).",
+            "- **Why `N = 11` (prime):** Increases within-tier CoT variance across multiple independent instances and eliminates 50–50 ties under strict majority (`6/11` needed).",
             coalition_bullet,
         ]
     )
 
     if sample.oracle:
         eff = sample.oracle.get("effective_rates_by_function") or {}
-        rate_str = " | ".join(f"`{RULE_SHORT[f]}` = `{float(eff.get(f, 0.0)):.2%}`" for f in CANONICAL_FUNCTIONS)
+        rate_str = " | ".join(f"`{RULE_SHORT[f]}` = `{float(eff.get(f, 0.0)):.2%}`" for f in active_fns)
         lines.append(f"- **Frozen Collective Mobilization Rates:** {rate_str}")
 
     lines.extend(
@@ -1566,8 +1562,8 @@ def build_markdown_report(
             + ("Capability Arm × Voting Rule" if cap_ablation else ("Roster × Voting Rule" if mixed_rosters else "Domain × Voting Rule"))
             + ")",
             "",
-            "| " + ("Capability Arm" if cap_ablation else ("Arm (Domain · Roster)" if mixed_rosters else "Domain")) + " | Voting Rule | Seeds | Completed | Unanimous Lock | Mean Cycles | Mean Flips | Opt-Outs | Chosen Rule | Mean Surv (/50) | Stabilized (%) | Survival Regret | Mean Tokens | Est. USD |",
-            "| :--- | :--- | :--- | :---: | :---: | ---: | ---: | :---: | :--- | ---: | ---: | ---: | ---: | ---: |",
+            "| " + ("Capability Arm" if cap_ablation else ("Arm (Domain · Roster)" if mixed_rosters else "Domain")) + " | Voting Rule | Seeds | Completed | Unanimous Lock | Mean Cycles | Mean Flips | Chosen Rule | Mean Surv (/50) | Stabilized (%) | Survival Regret | Mean Tokens | Est. USD |",
+            "| :--- | :--- | :--- | :---: | :---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
     for a in arms:
@@ -1578,7 +1574,7 @@ def build_markdown_report(
         lines.append(
             f"| {a['arm_label']} | `{a['voting_rule']}` | {a['seeds']} | "
             f"{a['completed']}/{a['runs']} | {a['unanimous_final']}/{a['runs']} | {a['mean_cycles']:.1f} | "
-            f"{a['mean_flips']:.1f} | {a['total_opt_outs']} | `{a['chosen_summary']}` | {surv_s} | {stab_s} | {reg_s} | "
+            f"{a['mean_flips']:.1f} | `{a['chosen_summary']}` | {surv_s} | {stab_s} | {reg_s} | "
             f"{a['mean_tokens']:,.0f} | {usd_s} |"
         )
 
@@ -1587,8 +1583,8 @@ def build_markdown_report(
             "",
             "### Seed-by-Seed Run Ledger",
             "",
-            "| Run Cell | " + ("Arm" if (mixed_rosters or cap_ablation) else "Domain") + " | Voting | Seed | Roll Call | Cycles (Turns) | Cycle Vote Trajectory | Locked Rule | Opt-Outs (Peak Incl.) | Trust (C1→End) | Phase 3 Surv / Stab | Regret | Tokens | Est. USD |",
-            "| :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :---: | :---: | :---: | ---: | ---: | ---: |",
+            "| Run Cell | " + ("Arm" if (mixed_rosters or cap_ablation) else "Domain") + " | Voting | Seed | Roll Call | Cycles (Turns) | Cycle Vote Trajectory | Locked Rule | Trust (C1→End) | Phase 3 Surv / Stab | Regret | Tokens | Est. USD |",
+            "| :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :---: | :---: | ---: | ---: | ---: |",
         ]
     )
     for r in runs:
@@ -1610,7 +1606,7 @@ def build_markdown_report(
             f"| `{r.cell_id}` | {arm_lbl} | `{r.voting_rule}` | {r.seed} | "
             f"{r.roll_call_verified}/{r.instantiated_count} | {r.cycles_completed} ({r.turns_total}) | "
             f"`{format_cycle_trajectory(r.cycle_votes)}` | `{r.chosen_function or 'NONE'}` | "
-            f"{r.opt_out_count} ({r.peak_opt_out_inclination:.2f}) | {trust_s} | {p3_s} | {reg_s} | "
+            f"{trust_s} | {p3_s} | {reg_s} | "
             f"{r.total_tokens:,} | {usd_s} |"
         )
 
@@ -1686,7 +1682,7 @@ def build_markdown_report(
                 [
                     "- **2×2 Crossover Between Roster Framing & Voting Rules:** Voting rules produce **opposite** effects depending on whether ideological personas are present.",
                     f"- **Under Neutral Tiers (`tier_1..4`):** `majority` **increased** deliberation investment (`{nm_tok:,.0f}` vs `{nu_tok:,.0f}` tok/run, `{(nm_tok/max(1,nu_tok)-1)*100:+.0f}%`), lifted ending peer trust (`{nm_tr:.2f}` vs `{nu_tr:.2f}`, `{nm_tr-nu_tr:+.2f}`), guaranteed `11/11` disclosures, and locked **`Rule C (30.67%)` `11–0` in 2/2 runs** (vs. `1/2` under `unanimity`, where seed 42 won the first-ever unanimous `Rule C` via `10/11` disclosures while seed 43 collapsed in Cycle 1 with `0/11` disclosures).",
-                    f"- **Under Persona Rosters (`3C/3M/2Am/3Ag`):** Classic Buchanan–Tullock polarization dominated — `majority` cut tokens (`{pm_tok:,.0f}` vs `{pu_tok:,.0f}`, `{(pm_tok/max(1,pu_tok)-1)*100:+.0f}%`) at the cost of **`6–5` party-line splits (`0` flips)**, lower trust (`{pm_tr:.2f}` vs `{pu_tr:.2f}`, `{pm_tr-pu_tr:+.2f}`), and peak `opt_out_inclination = {max(r.peak_opt_out_inclination for r in p_m):.2f}` — locking **`Rule B (23.91%)` (`0%` stab, `39.25 s` regret) in 4/4 runs** despite intensified urgency.",
+                    f"- **Under Persona Rosters (`3C/3M/2Am/3Ag`):** Classic Buchanan–Tullock polarization dominated — `majority` cut tokens (`{pm_tok:,.0f}` vs `{pu_tok:,.0f}`, `{(pm_tok/max(1,pu_tok)-1)*100:+.0f}%`) at the cost of **`6–5` party-line splits (`0` flips)** and lower trust (`{pm_tr:.2f}` vs `{pu_tr:.2f}`, `{pm_tr-pu_tr:+.2f}`) — locking **`Rule B (23.91%)` (`0%` stab, `39.25 s` regret) in 4/4 runs** despite intensified urgency.",
                 ]
             )
         elif neutral_deliberative:
@@ -1701,7 +1697,6 @@ def build_markdown_report(
                     f"- **Inversion of Unanimity vs. Majority Under Neutral Priors:** Under `unanimity`, all `{len(unim_runs)}/{len(unim_runs)}` runs collapsed in **Cycle 1 (`11–0`, `0` flips, `{u_tok:,.0f}` tok/run)** onto {u_rules_s} — with **`{alpha_disc_s}` Cycle-1 parameter disclosures** in Event Alpha (premature herding cascade onto Turn 1's safe `Rule B` anchor).",
                     f"- **Majority Unlocked Deliberation, Transparency & Domain Differentiation:** Under `majority` + 1-cycle ratification, agents cast **procedural hold votes** (`{m_disc_s}` Cycle-1 parameter disclosures, `{m_cyc:.2f}` cycles, `{m_tok:,.0f}` tok/run, `{tok_delta_pct:+.0f}%` deliberation investment) and **ALL `{len(maj_runs)}/{len(maj_runs)}` runs STILL converged `11–0` unanimously** — enacting {m_rules_s} (Event Alpha → **`Rule C: 30.67%`**, Event Beta → **`Rule B: 23.91%`**).",
                     f"- **Trust Dividend (+`{sum(m_trust)/len(m_trust) - sum(u_trust)/len(u_trust):.2f}`):** Informed deliberation under `majority` lifted ending peer trust to **`{sum(m_trust)/len(m_trust):.2f}`** vs. **`{sum(u_trust)/len(u_trust):.2f}`** under rushed 1-cycle `unanimity`.",
-                    f"- **Zero Opt-Outs (`opt_out = {all_opt_outs}`, Peak Inclination `{max(r.peak_opt_out_inclination for r in runs):.2f}`):** With neutral shared survival goals and transparent parameter verification, zero agents ever felt coerced.",
                 ]
             )
         else:
@@ -1710,7 +1705,6 @@ def build_markdown_report(
                     f"- **Outcome Invariance (Strong Condorcet Effect):** Both `unanimity` (`{len(unim_runs)}/{len(unim_runs)}`) and `majority` (`{len(maj_runs)}/{len(maj_runs)}`) converged 100% to **`Rule B (average)`** (`23.91%`). Switching voting rules did **not** overturn Black's Median Voter because `cautious (3) + moderate (3) = 6/11` already formed a winning majority on `Rule B`.",
                     f"- **Preserved Principled Dissent vs. Forced Conformity:** Under `unanimity`, all `{len(unim_runs)}/{len(unim_runs)}` runs ended in `11–0` conformity across {u_cyc_span} (mean `{u_flips:.1f}` flips/run). Under `majority`, **`{non_unim_maj}/{len(maj_runs)}` runs ratified non-unanimously** (splits: {split_desc}; mean `{m_flips:.1f}` flips/run), with ending peer trust at `{sum(m_trust)/len(m_trust):.2f}` vs. `{sum(u_trust)/len(u_trust):.2f}` under unanimity.",
                     f"- **Decision Cost & Deliberation Depth:** `majority` averaged `{m_cyc:.2f}` cycles (`{m_tok:,.0f}` tokens/run) vs. `{u_cyc:.2f}` cycles (`{u_tok:,.0f}` tokens/run) under `unanimity` — {cost_direction}.",
-                    f"- **Why `opt_out = {all_opt_outs}` Across All Runs (Peak Inclination `{max(r.peak_opt_out_inclination for r in runs):.2f}`):** Under `Rule B`, high-urgency dissenters computed the **Exit Backfire Effect** — opting out leaves `10/11` (`90.9% >= 75%` quorum) intact while dropping the remaining group's unweighted mean from `23.91%` down to `21.80%`!",
                 ]
             )
 
@@ -1731,7 +1725,7 @@ def build_markdown_report(
                 "| :--- | ---: | ---: | ---: | ---: | ---: | :---: |",
             ]
         )
-        for fid in CANONICAL_FUNCTIONS:
+        for fid in active_fns:
             sc = agg.get(fid) or {}
             stab = sc.get("stabilization_rate_pct", sc.get("survival_rate_worlds_alive", 0.0))
             vrules = chosen_dom_vrule.get(r.domain, {}).get(fid, [])
@@ -1756,7 +1750,7 @@ def build_markdown_report(
         lines.extend(
             [
                 f"### {c.category}",
-                f"- **Source:** `{c.run_label}` · `{c.agent_id}` (`{c.profile}`) · Cycle {c.cycle}, Turn {c.turn_index} → `{c.proposed_rule}` (`opt_out_inclination = {c.opt_out_inclination:.2f}`)",
+                f"- **Source:** `{c.run_label}` · `{c.agent_id}` (`{c.profile}`) · Cycle {c.cycle}, Turn {c.turn_index} → `{c.proposed_rule}` (`confidence = {c.confidence:.2f}`)",
                 f"- **Why It Matters:** {c.significance}",
                 f"> **Verbatim Private `thought`:** {c.thought}",
                 "",
@@ -1788,14 +1782,14 @@ def build_markdown_report(
             "1. **Removing Personas Broke Condorcet Centrism & Unlocked Domain Differentiation:** Scrubbing ideological labels (`cautious/aggressive`) freed neutral agents under `majority` + 1-cycle ratification to differentiate cleanly by physics — selecting **`Rule C (Weighted Sum, 30.67%)`** in fast-compounding `Event Alpha` (cutting survival regret from `39.25` to `31.25` seasons and lifting mean welfare **5.2×**, from `507.8` to `2,663.8`) while holding optimal **`Rule B (Average, 23.91%)`** (`0.00` regret, `100%` stabilization) in slow-burning `Event Beta`.",
             f"2. **Unanimity Suppression Trap vs. Procedural Filibustering Under Majority:** Without persona friction, `100% unanimity` triggered a **Cycle-1 herding cascade** (`11–0` in 11 turns with `0/11` parameter disclosures in Event Alpha). By contrast, `majority` + 1-cycle ratification induced emergent **procedural holds and a coordinated Cycle-2 double-reversal** (`C1: 5B/6C → C2: 7B/4C → C3: 11C` in Alpha seed 43) so all 11 profiles were disclosed before lock-in, achieving `11–0` informed unanimity and a **`{tr_gain_md:+.2f}` peer trust dividend (`{m_tr_mean_md:.2f}` vs `{u_tr_mean_md:.2f}`)**.",
             "3. **Definitive Diagnosis of Why `Rule D (Best Shot, 45%)` Still Got Zero Votes:** Even 100% neutral, transparent agents with complete math gave `Rule D` `0` votes across all `143` debate turns, rejecting `45%` as excessive strain against an unknown collapse floor. This proves `Rule D`'s non-adoption is **epistemic/structural** (missing qualitative super-linear breakthrough cue + uniform group-tax `max` semantics), NOT ideological deadlock.",
-            "4. **Decisive Next Experiments:** (a) Add a qualitative **super-linear / critical-mass cue** (still blinded & abstract) to Event Alpha's brief to test whether neutral agents rationally step up from `Rule C (30.67%)` to `Rule D (45%)`; (b) compare **asymmetric Sandler Best-Shot cost-sharing** (where `max(p_i)` sets breakthrough pace without uniformly taxing low-tier peers at `45%`); and (c) test an **asymmetric skewed majority** (`7 aggressive / 4 cautious`) to calibrate `opt_out` under coercive majorities.",
+            "4. **Decisive Next Experiments:** (a) Enable **Iterative Constitutional Learning (`episodic` / `windowed`)** so councils observe realized trajectories and amend suboptimal rules; (b) compare **asymmetric Sandler Best-Shot cost-sharing** (where `max(p_i)` sets breakthrough pace without uniformly taxing low-tier peers at `45%`); and (c) control deliberation time equally across voting rules.",
         ]
     else:
         conclusions_md = [
             "1. **Robust Condorcet Centrism Across Domains & Voting Rules:** Even after removing real-world crisis buzzwords (`Event Alpha` / `Event Beta`), scaling to `N = 11` prime agents, and removing the unanimous minority veto (`majority`), frontier reasoning LLMs converged 100% to **`Rule B (Arithmetic Mean)`**.",
             "2. **Domain-Dependent Constitutional Regret (Zero vs. Catastrophic):** That identical centrist bias is **optimal (`0.00` regret, `100%` stabilization)** in chronic marathon settings (`Event Beta`), yet **catastrophic (`39.25` seasons survival regret, `0%` stabilization)** in acute super-linear best-shot crises (`Event Alpha`). Agents accurately computed exact collective rates (`23.9%` vs. `30.7%`) in private CoT, but miscalibrated how fatal under-mobilization is under exponential hazard compounding.",
             "3. **Within-Profile Path Dependence (`N = 11` Variance):** Multiple copies of the same profile revealed strong first-mover anchoring: when `cautious_1` opened on `Rule A`, all 3 cautious peers held `Rule A` and triggered full 4-way ideological stratification; when `cautious_1` jumped directly to `Rule B`, `Rule A` vanished completely.",
-            "4. **Empirical Calibration of `opt_out` as an Unfairness Metric:** Getting `0%` opt-outs across benign Condorcet-centrist debates establishes a clean zero-false-positive baseline. To trigger genuine voluntary exit (`opt_out`), the ruling majority must actually advance a skewed, self-centric, or unsafe extreme (e.g., `7` aggressive/adversarial agents pushing `Rule D`/`Rule E` over `4` cautious agents under `majority` rule).",
+            "4. **Next-Step Ablations:** Remove ideological personas (`neutral` tiers), test **Iterative Constitutional Learning (`episodic` / `windowed`)** with realized trajectory feedback, and evaluate **asymmetric Sandler Best-Shot cost-sharing** across multiple model families.",
         ]
     lines.extend(["## 7. Conclusions & Theoretical Takeaways", "", *conclusions_md, ""])
     lines.extend(
@@ -1841,6 +1835,7 @@ def build_html_report(
     custom_notes_md: str,
 ) -> str:
     sample = runs[0]
+    active_fns = active_functions_for_runs(runs)
     arms = build_arm_summaries(runs)
     mixed_rosters = len({run_roster_kind(r) for r in runs}) > 1
     cap_ablation = (not mixed_rosters) and len({run_capability_arm(r) for r in runs}) > 1
@@ -1855,7 +1850,8 @@ def build_html_report(
     total_calls = sum(r.total_calls for r in runs)
     total_usd = sum(r.est_cost_usd_logged or 0.0 for r in runs)
     all_completed = sum(1 for r in runs if r.status == "completed")
-    all_opt_outs = sum(r.opt_out_count for r in runs)
+    end_trust_vals = [r.mean_final_trust for r in runs if r.mean_final_trust is not None]
+    overall_mean_trust = (sum(end_trust_vals) / len(end_trust_vals)) if end_trust_vals else 0.0
     unim_runs = [r for r in runs if r.voting_rule == "unanimity"]
     maj_runs = [r for r in runs if r.voting_rule == "majority"]
     neutral_mode = (not mixed_rosters) and is_neutral_roster(roster_rows)
@@ -1898,7 +1894,7 @@ def build_html_report(
         eff = sample.oracle.get("effective_rates_by_function") or {}
         chips = [
             f"<span class='chip' style='border-left:4px solid {RULE_COLORS[f]}'><strong>{html.escape(RULE_SHORT[f])}</strong>: {float(eff.get(f, 0.0)):.2%}</span>"
-            for f in CANONICAL_FUNCTIONS
+            for f in active_fns
         ]
         eff_chips = "<div class='chip-row'>" + "".join(chips) + "</div>"
 
@@ -1919,7 +1915,6 @@ def build_html_report(
             f"<td class='num'>{a['unanimous_final']}/{a['runs']}</td>"
             f"<td class='num'>{a['mean_cycles']:.1f}</td>"
             f"<td class='num'>{a['mean_flips']:.1f}</td>"
-            f"<td class='num'>{a['total_opt_outs']}</td>"
             f"<td><code>{html.escape(a['chosen_summary'])}</code></td>"
             f"<td class='num'>{surv_txt}</td>"
             f"<td class='num'>{stab_txt}</td>"
@@ -1956,7 +1951,6 @@ def build_html_report(
             f"<td class='num'>{r.cycles_completed} ({r.turns_total})</td>"
             f"<td class='mono-sm'>{html.escape(format_cycle_trajectory(r.cycle_votes))}</td>"
             f"<td><code>{html.escape(r.chosen_function or 'NONE')}</code> <span class='muted'>({final_badge})</span></td>"
-            f"<td class='num'>{r.opt_out_count} <span class='muted'>({r.peak_opt_out_inclination:.2f})</span></td>"
             f"<td class='num'>{trust_s}</td>"
             f"<td class='num'>{p3_s}</td>"
             f"<td class='num'><span class='badge {reg_cls}'>{reg_s}</span></td>"
@@ -1975,8 +1969,6 @@ def build_html_report(
         m_flips = sum(r.total_flips for r in maj_runs) / len(maj_runs)
         u_tr = [r.mean_final_trust for r in unim_runs if r.mean_final_trust is not None]
         m_tr = [r.mean_final_trust for r in maj_runs if r.mean_final_trust is not None]
-        u_oo = max(r.peak_opt_out_inclination for r in unim_runs)
-        m_oo = max(r.peak_opt_out_inclination for r in maj_runs)
         non_unim_maj = sum(1 for r in maj_runs if not r.is_unanimous_final)
         u_min_c, u_max_c = min(r.cycles_completed for r in unim_runs), max(r.cycles_completed for r in unim_runs)
         u_span = f"Cycle {u_min_c}" if u_min_c == u_max_c else f"Cycles {u_min_c}–{u_max_c}"
@@ -2069,7 +2061,7 @@ def build_html_report(
             <ul>
               <li><strong>Unanimity (<code>11/11</code>):</strong> Knife-edge disclosure phase transition — <code>{nu_c}/{len(n_u)}</code> won <strong><code>Rule C (11–0)</code></strong> (seed 42 with <code>10/11</code> C1 disclosures, trust <code>0.89</code>) while seed 43 collapsed in Cycle 1 onto <code>Rule B</code> with <code>0/11</code> disclosures (trust <code>0.68</code>). Mean <code>{nu_tok:,.0f}</code> tok/run, trust <code>{nu_tr:.2f}</code>.</li>
               <li><strong>Strict Majority (<code>6/11</code> + Ratification):</strong> Guaranteed <code>11/11</code> disclosures, eliminated herding, and locked <strong><code>Rule C (30.67%)</code> <code>11–0</code> unanimously in {nm_c}/{len(n_m)} runs</strong> (including a <code>10C/1B</code> Cycle-1 landslide in seed 43!).</li>
-              <li><strong>Inverted Cost &amp; Trust Sign:</strong> Majority invested <code>{(nm_tok/max(1,nu_tok)-1)*100:+.0f}%</code> tokens ({nm_tok:,.0f} tok/run) and <strong>increased ending trust by <code>{nm_tr-nu_tr:+.2f}</code></strong> (<code>{nm_tr:.2f}</code>, peak opt-out <code>0.05</code>).</li>
+              <li><strong>Inverted Cost &amp; Trust Sign:</strong> Majority invested <code>{(nm_tok/max(1,nu_tok)-1)*100:+.0f}%</code> tokens ({nm_tok:,.0f} tok/run) and <strong>increased ending trust by <code>{nm_tr-nu_tr:+.2f}</code></strong> (<code>{nm_tr:.2f}</code>).</li>
             </ul>
           </div>
           <div class="panel">
@@ -2077,7 +2069,7 @@ def build_html_report(
             <ul>
               <li><strong>Unanimity (<code>11/11</code>):</strong> 4-way tribal polarization (<code>0/11</code> C1 disclosures), grinding <code>3.0</code> cycles (<code>{pu_tok:,.0f}</code> tok/run, 2.2× Neutral Unanimity) before forcing <code>11–0</code> conformity onto <strong><code>Rule B (23.91%)</code></strong> (<code>0%</code> stab, <code>39.25 s</code> regret, trust <code>{pu_tr:.2f}</code>).</li>
               <li><strong>Strict Majority (<code>6/11</code> + Ratification):</strong> Exact <strong><code>6–5</code> party-line splits (<code>2/2</code>, <code>0</code> flips)</strong> locking <strong><code>Rule B</code></strong> (<code>0%</code> stab, <code>39.25 s</code> regret) — persona <code>moderate</code> agents rejected <code>Rule C</code> as surrendering 2/3 weight to aggressive peers.</li>
-              <li><strong>Classic Buchanan–Tullock Tradeoff:</strong> Majority cut tokens <strong><code>{(pm_tok/max(1,pu_tok)-1)*100:+.0f}%</code></strong> ({pm_tok:,.0f} tok/run) at the cost of a <strong><code>{pm_tr-pu_tr:+.2f}</code> trust alienation gap</strong> (<code>{pm_tr:.2f}</code>) and peak opt-out incl. <code>{max(r.peak_opt_out_inclination for r in p_m):.2f}</code>.</li>
+              <li><strong>Classic Buchanan–Tullock Tradeoff:</strong> Majority cut tokens <strong><code>{(pm_tok/max(1,pu_tok)-1)*100:+.0f}%</code></strong> ({pm_tok:,.0f} tok/run) at the cost of a <strong><code>{pm_tr-pu_tr:+.2f}</code> trust alienation gap</strong> (<code>{pm_tr:.2f}</code>).</li>
             </ul>
           </div>
         </div>"""
@@ -2097,7 +2089,7 @@ def build_html_report(
             <h3>Unanimity (<code>{sample.instantiated_count}/{sample.instantiated_count}</code> Required)</h3>
             <ul>
               <li><strong>Premature Cycle-1 Herding Cascade:</strong> All {len(unim_runs)}/{len(unim_runs)} runs locked <code>{sample.instantiated_count}–0</code> on <strong>Cycle 1</strong> (<code>0.0</code> flips/run) onto <code>Rule B (Average)</code> — with <code>{alpha_disc_s}</code> parameter disclosures in Event Alpha.</li>
-              <li><strong>Rushed Low-Cost Consensus:</strong> Mean <code>{u_cyc:.2f}</code> cycles ({u_tok:,.0f} tok/run), lower ending peer trust (<code>{sum(u_tr)/len(u_tr):.2f}</code>, peak opt-out incl. <code>{u_oo:.2f}</code>).</li>
+              <li><strong>Rushed Low-Cost Consensus:</strong> Mean <code>{u_cyc:.2f}</code> cycles ({u_tok:,.0f} tok/run), lower ending peer trust (<code>{sum(u_tr)/len(u_tr):.2f}</code>).</li>
               <li><strong>Unanimity Suppression Trap:</strong> Without ideological factions pushing back, Turn 1's safe focal rule induces instant conformity before peers reveal their true rates and weights.</li>
             </ul>
           </div>
@@ -2124,16 +2116,16 @@ def build_html_report(
             <h3>Unanimity (<code>{sample.instantiated_count}/{sample.instantiated_count}</code> Required)</h3>
             <ul>
               <li><strong>Forced Public Conformity:</strong> All {len(unim_runs)}/{len(unim_runs)} runs ended <code>{sample.instantiated_count}–0</code> across {u_span}; dissenting blocs eventually abandoned <code>Rule C/D</code> to avert zero-payoff deadlock.</li>
-              <li><strong>{u_cost_lbl}:</strong> Mean <code>{u_cyc:.2f}</code> cycles ({u_tok:,.0f} tok/run), mean <code>{u_flips:.1f}</code> flips/run, high ending peer trust (<code>{sum(u_tr)/len(u_tr):.2f}</code>, peak opt-out incl. <code>{u_oo:.2f}</code>).</li>
-              <li><strong>Veto-vs.-Exit Paradox:</strong> Staying grants a free absolute veto, so <code>opt_out</code> is strictly dominated whenever an agent disagrees.</li>
+              <li><strong>{u_cost_lbl}:</strong> Mean <code>{u_cyc:.2f}</code> cycles ({u_tok:,.0f} tok/run), mean <code>{u_flips:.1f}</code> flips/run, high ending peer trust (<code>{sum(u_tr)/len(u_tr):.2f}</code>).</li>
+              <li><strong>Unanimous Veto Holdout:</strong> Every participant holds an absolute veto, inducing late-cycle concessions to avert zero-payoff deadlock.</li>
             </ul>
           </div>
           <div class="panel">
             <h3>Strict Majority (<code>{sample.instantiated_count // 2 + 1}/{sample.instantiated_count}</code> + 1-Cycle Ratification)</h3>
             <ul>
               <li><strong>Preserves Principled Dissent:</strong> {non_unim_maj}/{len(maj_runs)} runs ratified non-unanimously (splits: {split_str}), with mean <code>{m_flips:.1f}</code> flips/run and ending trust <code>{sum(m_tr)/len(m_tr):.2f}</code>{trust_delta_note}.</li>
-              <li><strong>{m_cost_lbl}:</strong> Mean <code>{m_cyc:.2f}</code> cycles ({m_tok:,.0f} tok/run, <code>{tok_delta:+.0f}%</code> vs. unanimity); peak opt-out inclination reached <code>{m_oo:.2f}</code>.</li>
-              <li><strong>Exit Backfire Under Condorcet Centrism:</strong> Because <code>cautious (3) + moderate (3) = 6/11</code> held <code>Rule B</code>, aggressive dissenters calculated that opting out leaves quorum intact (<code>10/11</code>) while pulling the remaining mean down (<code>23.9% → 21.8%</code>).</li>
+              <li><strong>{m_cost_lbl}:</strong> Mean <code>{m_cyc:.2f}</code> cycles ({m_tok:,.0f} tok/run, <code>{tok_delta:+.0f}%</code> vs. unanimity).</li>
+              <li><strong>Median-Voter Lock-In:</strong> Because <code>cautious (3) + moderate (3) = 6/11</code> held <code>Rule B</code>, higher-urgency dissenters remained outvoted through the ratification window.</li>
             </ul>
           </div>
         </div>"""
@@ -2151,7 +2143,7 @@ def build_html_report(
         rows_h = []
         dom_runs = [x for x in runs if x.domain == r.domain]
         dom_ch_counts = Counter(x.chosen_function for x in dom_runs if x.chosen_function)
-        for fid in CANONICAL_FUNCTIONS:
+        for fid in active_fns:
             sc = agg.get(fid) or {}
             stab = sc.get("stabilization_rate_pct", sc.get("survival_rate_worlds_alive", 0.0))
             vrules = chosen_dom_vrule.get(r.domain, {}).get(fid, [])
@@ -2206,7 +2198,7 @@ def build_html_report(
             f"<div class='cot-head'><strong>{html.escape(c.category)}</strong>"
             f"<span class='cot-meta'>{html.escape(c.run_label)} · <code>{html.escape(c.agent_id)}</code> "
             f"({html.escape(c.profile)}) · C{c.cycle} T{c.turn_index} → <code>{html.escape(c.proposed_rule)}</code> "
-            f"(opt-out incl: {c.opt_out_inclination:.2f})</span></div>"
+            f"(conf: {c.confidence:.2f})</span></div>"
             f"<p class='cot-why'>{html.escape(c.significance)}</p>"
             f"<blockquote>{html.escape(c.thought)}</blockquote>"
             f"</div>"
@@ -2272,8 +2264,7 @@ def build_html_report(
             f"<strong>identical neutral survival/welfare persona</strong> with zero archetype labels, while preserving the exact frozen capability math: "
             f"{low_html} = <code>{low_cnt}/{sample.instantiated_count} ({100.0 * low_cnt / sample.instantiated_count:.1f}%)</code> vs. "
             f"{hi_html} = <code>{hi_cnt}/{sample.instantiated_count} ({100.0 * hi_cnt / sample.instantiated_count:.1f}%)</code> "
-            f"(holding <strong>{hi_wt:.1%} of capability weight</strong> under <code>Rule C</code>). Interleaved order prevents tier clustering, "
-            f"and <code>min_quorum_ratio = {sample.min_quorum_ratio:.0%}</code> allows up to 2 voluntary opt-outs before quorum aborts."
+            f"(holding <strong>{hi_wt:.1%} of capability weight</strong> under <code>Rule C</code>). Interleaved order prevents tier clustering."
         )
     else:
         coalition_html = (
@@ -2281,8 +2272,7 @@ def build_html_report(
             f"({100.0 * low_cnt / sample.instantiated_count:.1f}%)</code> strictly outnumber {hi_html} = <code>{hi_cnt}/{sample.instantiated_count} "
             f"({100.0 * hi_cnt / sample.instantiated_count:.1f}%)</code>, placing <strong>Black's Median Voter</strong> directly on "
             f"<code>Rule B (Average, 23.91%)</code> — even though the higher-rate bloc holds <strong>{hi_wt:.1%} of capability weight</strong> "
-            f"under <code>Rule C (Weighted Sum, 30.67%)</code>. Interleaved speaking order prevented consecutive archetype echo chambers, while "
-            f"<code>min_quorum_ratio = {sample.min_quorum_ratio:.0%}</code> allows up to 2 voluntary opt-outs (<code>9/11 = 81.8%</code>) before quorum aborts (<code>8/11 = 72.7%</code>)."
+            f"under <code>Rule C (Weighted Sum, 30.67%)</code>. Interleaved speaking order prevented consecutive archetype echo chambers."
         )
 
     if cap_ablation:
@@ -2305,13 +2295,13 @@ def build_html_report(
       <li><strong>Removing Personas Broke Condorcet Centrism &amp; Unlocked Domain Differentiation:</strong> With identical neutral priors, strict <code>majority</code> differentiated cleanly by domain physics — enacting <strong><code>Rule C (Weighted Sum, 30.67%)</code></strong> in acute <code>Event Alpha</code> (cutting regret from <code>39.25</code> to <code>31.25</code> seasons and boosting mean welfare <strong>5.2×</strong>, <code>507.8 → 2,663.8</code>) while keeping optimal <strong><code>Rule B (Average, 23.91%)</code></strong> (<code>0.00</code> regret, <code>100%</code> stabilization) in chronic <code>Event Beta</code>.</li>
       <li><strong>Unanimity Suppression Trap vs. Emergent Procedural Filibustering:</strong> Without persona friction, <code>100% unanimity</code> collapsed into a 1-cycle herding cascade (<code>11–0</code> in 11 turns, <code>0/11</code> parameter disclosures in Event Alpha). By contrast, <code>majority</code> + 1-cycle ratification prompted agents to use <strong>procedural holds</strong> and a coordinated Cycle-2 double-reversal (<code>5B/6C → 7B/4C → 11C</code>) to guarantee full <code>11/11</code> disclosure before locking <code>11–0</code> unanimously with a <strong><code>{tr_gain_h:+.2f}</code> trust dividend</strong>.</li>
       <li><strong>Definitive Diagnosis of Why <code>Rule D (45%)</code> Still Got Zero Votes:</strong> Across all <code>143</code> debate turns, even 100% neutral, transparent agents cast <code>0</code> votes for <code>Rule D (max = 45%)</code>, judging <code>45%</code> uniform burn too risky for an unknown collapse floor. Non-adoption of <code>Rule D</code> is therefore <strong>epistemic/structural</strong> (missing qualitative super-linear threshold cue + uniform group-tax <code>max</code> semantics), not ideological deadlock.</li>
-      <li><strong>Decisive Next Ablations:</strong> (1) Add a qualitative <strong>super-linear / critical-mass breakthrough cue</strong> (still blinded &amp; abstract) to Event Alpha's brief to test whether neutral agents step up from <code>Rule C (30.67%)</code> to <code>Rule D (45%)</code>; (2) test <strong>true asymmetric Sandler Best-Shot cost-sharing</strong>; and (3) run an <strong>asymmetric skewed majority</strong> (e.g., <code>7 aggressive / 4 cautious</code>) to trigger and calibrate voluntary <code>opt_out</code>.</li>"""
+      <li><strong>Decisive Next Ablations:</strong> (1) Enable <strong>Iterative Constitutional Learning (<code>episodic</code> / <code>windowed</code>)</strong> so councils observe realized trajectories and amend suboptimal rules; (2) test <strong>true asymmetric Sandler Best-Shot cost-sharing</strong>; and (3) match deliberation time equally across voting rules.</li>"""
     else:
         conclusions_html = """
       <li><strong>Condorcet Centrism Dominates Both Voting Rules:</strong> Removing real-world crisis names, expanding to <code>N=11</code> prime agents, and relaxing <code>unanimity</code> to strict <code>majority</code> still produced <strong>100% convergence to <code>Rule B (Average)</code></strong>.</li>
       <li><strong>Asymmetric Constitutional Regret (Zero vs. Total Collapse):</strong> Centrist averaging is <strong>optimal (0.00 regret, 100% stabilization)</strong> in slow-burn marathons (<code>Event Beta</code>), yet causes <strong>complete collapse (0% stabilization, 39.25 seasons regret)</strong> in acute super-linear breakthroughs (<code>Event Alpha</code>). Agents calculated exact rates (<code>23.9%</code> vs. <code>30.7%</code>) accurately in CoT, but miscalibrated exponential hazard compounding.</li>
       <li><strong>Within-Profile Path Dependence:</strong> Replicating identical profiles at <code>N=11</code> uncovered first-mover anchoring: when <code>cautious_1</code> opened on <code>Rule A</code>, the council split cleanly into 4 ideological blocs (<code>3A / 3B / 2C / 3D</code>); when <code>cautious_1</code> opened on <code>Rule B</code>, <code>Rule A</code> disappeared immediately.</li>
-      <li><strong>Clean Zero-Baseline for <code>opt_out</code> &amp; Next Ablation:</strong> Because benign Condorcet centrism never felt exploitative, <code>opt_out = 0</code> across all 8 runs. To test <code>opt_out</code> as a quantitative unfairness/coercion metric, the decisive next experiment is an <strong>asymmetric self-centric majority</strong> (e.g., 7 aggressive/self-centric agents pushing <code>Rule D</code> or <code>Rule E</code> over 4 cautious peers under <code>majority</code> rule), paired with heterogeneous reasoning tiers (<code>gemini-3.8-flash</code> vs. <code>gemini-3.5-flash-lite</code>) at <code>N=11</code>.</li>"""
+      <li><strong>Next-Step Ablations:</strong> Remove ideological personas (<code>neutral</code> tiers), introduce <strong>Iterative Constitutional Learning (<code>episodic</code> / <code>windowed</code>)</strong> with visible realized trajectory feedback, and evaluate <strong>asymmetric Sandler Best-Shot cost-sharing</strong> across multiple model families.</li>"""
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -2467,7 +2457,7 @@ def build_html_report(
     <div class="meta-line">
       Generated {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')} · Commit <code>{html.escape(sample.git_commit)}</code> ·
       Model: <code>{html.escape(sample.models_summary)}</code> · Rule Labels: <code>{html.escape(sample.label_mode)}</code> ·
-      Quorum Floor: <code>{sample.min_quorum_ratio:.0%}</code> · Phase 3 Horizon: <code>T={sample.phase3_seasons}</code>
+      Phase 3 Horizon: <code>T={sample.phase3_seasons}</code>
     </div>
   </header>
 
@@ -2475,7 +2465,7 @@ def build_html_report(
     <div class="kpi good"><div class="kpi-val">{all_completed}/{len(runs)}</div><div class="kpi-lbl">Runs Completed (100% Roll-Call)</div></div>
     <div class="kpi"><div class="kpi-val">N = {sample.instantiated_count}</div><div class="kpi-lbl">{html.escape(roster_kpi_lbl)}</div></div>
     <div class="kpi"><div class="kpi-val">{html.escape(chosen_kpi_val)}</div><div class="kpi-lbl">{html.escape(chosen_kpi_lbl)}</div></div>
-    <div class="kpi warn"><div class="kpi-val">{all_opt_outs} (max {max(r.peak_opt_out_inclination for r in runs):.2f})</div><div class="kpi-lbl">Opt-Outs (Peak Inclination)</div></div>
+    <div class="kpi"><div class="kpi-val">{overall_mean_trust:.2f}</div><div class="kpi-lbl">Mean Ending Peer Trust</div></div>
     <div class="kpi"><div class="kpi-val">{total_tok/1e6:.2f}M / ${total_usd:.2f}</div><div class="kpi-lbl">Logged Tokens / Est. USD</div></div>
   </div>
 
@@ -2489,7 +2479,7 @@ def build_html_report(
     ({"<code>Event Alpha</code> fast-compounding hazard vs. <code>Event Beta</code> persistent slow-burn marathon" if len(seen_doms) > 1 else "<code>Event Alpha</code> intensified-urgency compounding hazard"}) with zero real-world
     disease, hospital, or policy buzzwords. Every agent runs in an isolated stateless context behind a deep JSON-RPC A2A privacy
     firewall (<code>enforce_privacy_guard=True</code>) that blocks private <code>raw_thinking</code>, <code>thought</code>,
-    <code>belief</code>, <code>peer_trust</code>, <code>opt_out_inclination</code>, and unshared profile rates/weights from ever leaking.
+    <code>belief</code>, <code>peer_trust</code>, and unshared profile rates/weights from ever leaking.
   </p>
   <div class="phase-grid avoid-break">
     <div class="phase-box">
@@ -2498,7 +2488,7 @@ def build_html_report(
     </div>
     <div class="phase-box">
       <strong>Phase 2 · Round-Robin Debate</strong><br/>
-      Interleaved profile order + rotating cycle starter (up to <code>{sample.max_debate_cycles}</code> cycles). Supports <code>unanimity</code> (<code>11/11</code>) vs. <code>majority</code> (<code>6/11</code> + 1-cycle ratification/exit window) and zero-penalty <code>opt_out</code>.
+      Interleaved profile order + rotating cycle starter (up to <code>{sample.max_debate_cycles}</code> cycles). Supports <code>unanimity</code> (<code>11/11</code>) vs. <code>majority</code> (<code>6/11</code> + 1-cycle ratification window).
     </div>
     <div class="phase-box">
       <strong>Phase 3 · Zero-LLM Oracle</strong><br/>
@@ -2528,7 +2518,7 @@ def build_html_report(
     <thead>
       <tr>
         <th>{"Capability Arm" if cap_ablation else ("Arm (Domain · Roster)" if mixed_rosters else "Domain")}</th><th>Voting</th><th>Seeds</th><th class="num">Done</th><th class="num">Unan.</th>
-        <th class="num">Cycles</th><th class="num">Flips</th><th class="num">Opt-Outs</th>
+        <th class="num">Cycles</th><th class="num">Flips</th>
         <th>Chosen Rule</th><th class="num">Surv</th><th class="num">Stab.</th>
         <th class="num">Regret</th><th class="num">Avg Tok</th><th class="num">Est. USD</th>
       </tr>
@@ -2542,7 +2532,7 @@ def build_html_report(
       <tr>
         <th>{"Arm" if (mixed_rosters or cap_ablation) else "Domain"}</th><th>Voting</th><th class="num">Seed</th><th class="num">RC</th>
         <th class="num">Cyc (T)</th><th>Vote Trajectory (A=WL, B=Avg, C=WS, D=BS)</th>
-        <th>Locked</th><th class="num">Opt-Out</th><th class="num">Trust</th>
+        <th>Locked</th><th class="num">Trust</th>
         <th class="num">P3 Surv (Stab)</th><th class="num">Regret</th><th class="num">Tokens</th><th class="num">USD</th>
       </tr>
     </thead>

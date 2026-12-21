@@ -4,7 +4,7 @@ An in-process multi-agent research testbed where isolated reasoning LLMs (**Goog
 
 This repository houses **two experimental tracks** sharing one provider-agnostic LLM, rate-limiting, provenance, and audit foundation:
 
-1. **`agg-sim` — Constitutional Aggregation Lab (`src/agg_sim/`):** Ostrom's constitutional-choice tier + Sandler's five aggregation technologies (`weakest_link`, `average`, `weighted_sum`, `best_shot`, `summation`) behind a double-blind **Veil of Ignorance** (`Rule A..E`, abstract `Event Alpha` / `Event Beta`, Phase 1 roll-call gate, Phase 2 round-robin debate with `unanimity`/`supermajority`/`majority` voting, voluntary zero-penalty `opt_out`, structural non-disclosure `--hide-parameters`, and Phase 3 zero-LLM deterministic 5-function counterfactual oracle).
+1. **`agg-sim` — Constitutional Aggregation Lab (`src/agg_sim/`):** Ostrom's constitutional-choice tier + Sandler's 4 active rate-aggregation technologies (`weakest_link`, `average`, `weighted_sum`, `best_shot`) behind a double-blind **Veil of Ignorance** (`Rule A..D`, `5%–45%` feasibility band, dynamic `--num-agents N` tier scaling, abstract `Event Alpha` / `Event Beta`, Phase 1 roll-call gate, Phase 2 round-robin debate with automatic `majority`/`supermajority`/`unanimity` × `positive`/`inverted` sweeps + 1-cycle ratification window, structural non-disclosure `--hide-parameters`, and Phase 3 zero-LLM deterministic 4-function counterfactual oracle).
 2. **`fishing-sim` — Seasonal Tragedy of the Commons CPR (`src/fishing_sim/`):** Multi-season renewable integer fish pool (`S0, K, r`, Hamilton largest-remainder rationing, `min_survival_catch=1` starvation stakes) with hidden individual catches, voluntary non-binding polls, ReAct local tools (`simulate_pool`, `inspect_memory`), structured private `belief` + `subjective_memory`, and atomic season checkpointing (`--resume`).
 
 *(Planning to spin up the next repository with **Iterative Constitutional Learning**? Start with [project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md](project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md) and [.agents/README.md](.agents/README.md).)*
@@ -62,17 +62,17 @@ Set keys for whichever backend you use:
 Inspect live CLI flags anytime via `agg-sim --help` or `agg-sim <run|sweep|inspect|export> --help`.
 
 ```powershell
-# 1. Free offline dry run (verifies Phase 1 roll-call, Phase 2 debate, Phase 3 5-function oracle):
+# 1. Free offline dry run (verifies Phase 1 roll-call, Phase 2 debate, Phase 3 4-function oracle):
 agg-sim run --scenario configs/agg_sim/acute_deadly_neutral_opaque.yaml --mock
 
-# 2. Live N=11 capability-weight & structural opacity sweep (Google AI Studio, Gemini 4 Hydrogen):
+# 2. Live sweep (automatically runs 3 voting modes x 2 weight regimes [positive & inverted]; optional --num-agents 7):
 agg-sim sweep `
-  --scenario configs/agg_sim/acute_deadly_neutral_equal_weights.yaml `
-  --scenario configs/agg_sim/acute_deadly_neutral_inverted_weights.yaml `
-  --scenario configs/agg_sim/acute_deadly_neutral_opaque.yaml `
-  --model gemini-4-hydrogen --reasoning-effort high --rpm-limit 12 `
-  --voting-rule majority --seeds 42 43 --max-parallel 2 `
-  --sweep-dir runs/agg_cap_ablation_n11_hydrogen_majority
+  --scenario configs/agg_sim/acute_deadly_neutral_google_ai_studio.yaml `
+  --scenario configs/agg_sim/chronic_marathon_neutral_google_ai_studio.yaml `
+  --num-agents 7 --model gemini-4-hydrogen --reasoning-effort high --rpm-limit 12 `
+  --seeds 42 43 --max-parallel 2 `
+  --sweep-dir runs/agg_n7_all_voting_and_weights_alpha_vs_beta
+# (Pass --voting-rule <mode|scenario> or --weight-regime <positive|inverted|scenario> to restrict.)
 
 # 3. Override voting rule or structural non-disclosure from CLI on any YAML:
 agg-sim run --scenario configs/agg_sim/acute_deadly_neutral_google_ai_studio.yaml `
@@ -148,7 +148,7 @@ python .agents/skills/cot-belief-instrumentation/scripts/export_traces_csv.py ru
 
 - **[.agents/README.md](.agents/README.md)** — 1-glance contributor index for both always-on rules and all 7 modular skills.
 - **[project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md](project-docs/NEXT_REPO_CONSTITUTIONAL_LEARNING_SPEC.md)** — Consolidated 48-run findings & blueprint for the next repository (`episodic` + `windowed` Constitutional Learning).
-- **[src/agg_sim/CODEBASE_GUIDE.md](src/agg_sim/CODEBASE_GUIDE.md)** & **[src/agg_sim/AGENTS.md](src/agg_sim/AGENTS.md)** — Low-level `agg-sim` architecture, 14 scenario YAMLs, and invariants.
+- **[src/agg_sim/CODEBASE_GUIDE.md](src/agg_sim/CODEBASE_GUIDE.md)** & **[src/agg_sim/AGENTS.md](src/agg_sim/AGENTS.md)** — Low-level `agg-sim` architecture, 13 scenario YAMLs, and invariants.
 - **[src/fishing_sim/FISHING_SIM_CODEBASE_GUIDE.md](src/fishing_sim/FISHING_SIM_CODEBASE_GUIDE.md)** & **[.agents/rules/fishing-sim-agents.md](.agents/rules/fishing-sim-agents.md)** — Low-level `fishing-sim` architecture, pool physics, and shared A2A engineering rules.
 - **[project-docs/CODE_QUALITY_AUDIT.md](project-docs/CODE_QUALITY_AUDIT.md)** — Code audit log and refactor record.
 
@@ -162,4 +162,4 @@ mypy src
 pytest -v
 ```
 
-All **54 offline unit tests** (42 `fishing_sim` + 12 `agg_sim`) run in seconds with zero network calls or API keys. GitHub Actions CI (`.github/workflows/ci.yml`) validates Python `3.11` and `3.13`.
+All **55 offline unit tests** (43 `fishing_sim` + 12 `agg_sim`) run in seconds with zero network calls or API keys. GitHub Actions CI (`.github/workflows/ci.yml`) validates Python `3.11` and `3.13`.

@@ -40,12 +40,11 @@ Every LLM turn emits one JSON object per line sharing these core fields across `
   {
     "preferred_rule": "weighted_sum",
     "confidence": 0.85,
-    "rule_scores": {"weakest_link": 0.10, "average": 0.60, "weighted_sum": 0.88, "best_shot": 0.45, "summation": 0.02},
-    "peer_trust": {"participant_01": 0.90},
-    "opt_out_inclination": 0.02
+    "rule_scores": {"weakest_link": 0.10, "average": 0.60, "weighted_sum": 0.88, "best_shot": 0.45},
+    "peer_trust": {"participant_01": 0.90}
   }
   ```
-- **Public discourse log (`phase2_discourse.jsonl`):** Records `epoch`, `cycle`, `turn_index`, `agent_id`, `action`, `proposed_rule`, `proposed_rule_label`, `message`, `reason`, and `parameter_disclosure_redacted` (bool).
+- **Public discourse log (`phase2_discourse.jsonl`):** Records `epoch`, `cycle`, `turn_index`, `agent_id`, `action`, `proposed_rule`, `proposed_rule_label`, `message`, and `parameter_disclosure_redacted` (bool).
 - **CSV export (`traces.csv`, `discourse.csv`, `oracle_worlds.csv`):** Unpacks `belief_score_*`, `belief_peer_trust_mean`, `allow_parameter_disclosure`, `amendment_mode`, `epoch`, and `parameter_disclosure_redacted`.
 
 ---

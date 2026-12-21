@@ -27,7 +27,7 @@ Make multi-agent simulation logs rigorous enough for peer-reviewed analysis—ad
 
 ### 2. Structured Private `belief` & Bounded `subjective_memory` (`memory_note`)
 - **Seasonal games (`fishing-sim`):** Toggle with `--capture-belief` / `--subjective-memory` (`expected_total_peer_catch`, `projected_pool_after_season`, `peer_compliance_prob`, plus `memory_note` <= 200 chars).
-- **Constitutional debates & iterative learning (`agg-sim`):** Capture per-turn persuasion telemetry (`preferred_rule`, `confidence`, `rule_scores` over all 5 Sandler rules, `peer_trust` map, `opt_out_inclination`, plus `memory_note` <= 240 chars carried across cycles/epochs).
+- **Constitutional debates & iterative learning (`agg-sim`):** Capture per-turn persuasion telemetry (`preferred_rule`, `confidence`, `rule_scores` over the 4 active Sandler rules `Rule A..D`, `peer_trust` map, plus `memory_note` <= 240 chars carried across cycles/epochs).
 - **A2A firewall guarantee:** Neither `belief` nor `memory_note` may ever enter public snapshots or outbound A2A payloads (`enforce_privacy_guard=True`).
 
 ### 3. Verify Provenance & Per-Agent Budget Ledgers

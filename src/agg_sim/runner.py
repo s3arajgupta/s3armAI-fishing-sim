@@ -42,7 +42,6 @@ AGG_FORBIDDEN_OUTBOUND_KEYS = FORBIDDEN_OUTBOUND_KEYS | frozenset(
         "thought",
         "rule_scores",
         "peer_trust",
-        "opt_out_inclination",
         "hidden_worlds",
         "expected_agent_count",
         "harvest_rate",
@@ -80,11 +79,11 @@ def redact_private_parameters(
     )
     out = re.sub(r"\bw\s*=\s*\d+(?:\.\d+)?\b", "[REDACTED_WEIGHT]", out, flags=re.IGNORECASE)
 
-    # 2. Bare numeric tokens matching this agent's exact private rate (avoiding 50/75/100%)
+    # 2. Bare numeric tokens matching this agent's exact private rate (avoiding 50/75/100% and common-knowledge band expressions like "5% to 45%" / "5%-45%")
     pct_int = round(harvest_rate * 100.0)
     if 0 < pct_int < 100 and pct_int not in (50, 75):
         out = re.sub(
-            rf"(?<!\d){pct_int}(?:\.0+)?\s*(?:%|percent\b)",
+            rf"(?<!\d)(?<!to\s)(?<![-–—]\s)(?<![-–—]){pct_int}(?:\.0+)?\s*(?:%|percent\b)(?!\s*(?:to|[-–—])\s*\d+%)",
             "[REDACTED_RATE]",
             out,
             flags=re.IGNORECASE,
@@ -116,13 +115,11 @@ class ConstitutionalRunSummary:
 
     run_dir: Path
     report_path: Path
-    status: str  # completed | failed_rollcall | aborted_low_quorum | aborted_deadlock | paused_budget_cap
+    status: str  # completed | failed_rollcall | aborted_deadlock | paused_budget_cap
     status_detail: str
     instantiated_count: int
     roll_call_count: int
     active_count: int
-    opt_out_count: int
-    opt_out_rate: float
     debate_cycles_completed: int
     chosen_function: str | None
     oracle: CounterfactualOracleReport | None
@@ -197,6 +194,7 @@ class ConstitutionalRunner:
                 voting_rule=scenario.voting_rule,
                 supermajority_ratio=scenario.supermajority_ratio,
                 allow_parameter_disclosure=scenario.allow_parameter_disclosure,
+                rate_feasibility_band=scenario.rate_feasibility_band,
                 trace_observer=_trace_cb,
             )
 
@@ -267,13 +265,13 @@ class ConstitutionalRunner:
         self._printer(
             f"=== Starting Constitutional Run '{self.scenario.name}' | domain={self.scenario.domain} | "
             f"label_mode={self.scenario.label_mode} | voting={self.scenario.voting_rule} | "
-            f"instantiated={instantiated_count} | quorum>={self.scenario.min_quorum_ratio:.0%} ==="
+            f"instantiated={instantiated_count} ==="
         )
         self._printer(f"Logs directory: {self._logger.run_dir}")
 
         try:
             # ---------------------------------------------------------------
-            # PHASE 1: Roll-Call Discovery & Strict Integrity Gate (60s cap)
+            # PHASE 1: Roll-Call Discovery & Strict Integrity Gate
             # ---------------------------------------------------------------
             roll_call_roster, roll_call_err = await self._run_phase1_roll_call(session_id)
             self._logger.log_budget_checkpoint("phase1_roll_call")
@@ -290,7 +288,6 @@ class ConstitutionalRunner:
                     instantiated_count=instantiated_count,
                     roll_call_roster=roll_call_roster,
                     active_roster=[],
-                    opted_out_agents={},
                     debate_cycles_completed=0,
                     chosen_function=None,
                     oracle=None,
@@ -301,7 +298,7 @@ class ConstitutionalRunner:
             )
 
             # ---------------------------------------------------------------
-            # PHASE 2: Sequential Round-Robin Debate & Voluntary Opt-Out
+            # PHASE 2: Sequential Round-Robin Debate
             # ---------------------------------------------------------------
             p2 = await self._run_phase2_debate(session_id, roll_call_roster)
             self._logger.log_budget_checkpoint("phase2_debate_end")
@@ -316,7 +313,6 @@ class ConstitutionalRunner:
                     instantiated_count=instantiated_count,
                     roll_call_roster=roll_call_roster,
                     active_roster=list(p2["active_roster"]),
-                    opted_out_agents=dict(p2["opted_out"]),
                     debate_cycles_completed=int(p2["cycles_completed"]),
                     chosen_function=None,
                     oracle=None,
@@ -324,13 +320,12 @@ class ConstitutionalRunner:
 
             chosen_fn = str(p2["chosen_function"])
             active_roster: list[str] = list(p2["active_roster"])
-            opted_out_map: dict[str, str] = dict(p2["opted_out"])
             winning_votes = int(p2.get("winning_votes", len(active_roster)))
 
             self._printer(
                 f"[Phase 2 Consensus] Locked '{chosen_fn}' ({display_rule_label(chosen_fn, self.scenario.label_mode)}) "
                 f"in cycle {p2['cycles_completed']} via {self.scenario.voting_rule} "
-                f"({winning_votes}/{len(active_roster)} active; {len(active_roster)}/{len(roll_call_roster)} quorum)."
+                f"({winning_votes}/{len(active_roster)} votes)."
             )
 
             # ---------------------------------------------------------------
@@ -375,14 +370,12 @@ class ConstitutionalRunner:
                 status="completed",
                 status_detail=(
                     f"Enacted '{chosen_fn}' via {self.scenario.voting_rule} "
-                    f"({winning_votes}/{len(active_roster)} active votes; "
-                    f"{len(active_roster)}/{len(roll_call_roster)} quorum); "
+                    f"({winning_votes}/{len(active_roster)} votes); "
                     f"evaluated deterministically across {n_worlds} hidden worlds."
                 ),
                 instantiated_count=instantiated_count,
                 roll_call_roster=roll_call_roster,
                 active_roster=active_roster,
-                opted_out_agents=opted_out_map,
                 debate_cycles_completed=int(p2["cycles_completed"]),
                 chosen_function=chosen_fn,
                 oracle=oracle,
@@ -466,11 +459,9 @@ class ConstitutionalRunner:
         session_id: str,
         roll_call_roster: list[str],
     ) -> dict[str, Any]:
-        """Run strict sequential round-robin debate with quorum & unanimity checks."""
+        """Run strict sequential round-robin debate with configurable voting threshold and ratification window."""
         assert self._logger is not None
-        total_verified = len(roll_call_roster)
         active_roster = list(roll_call_roster)
-        opted_out: dict[str, str] = {}
         latest_proposals: dict[str, str] = {}
         transcript: list[dict[str, Any]] = []
         turn_index = 0
@@ -485,7 +476,6 @@ class ConstitutionalRunner:
                     "status": "paused_budget_cap",
                     "detail": f"Exceeded max_total_tokens ({totals['total_tokens']} >= {self.scenario.max_total_tokens}) before cycle {cycle}",
                     "active_roster": active_roster,
-                    "opted_out": opted_out,
                     "cycles_completed": cycle - 1,
                 }
             if (
@@ -497,7 +487,6 @@ class ConstitutionalRunner:
                     "status": "paused_budget_cap",
                     "detail": f"Exceeded max_cost_usd (${totals['cost_usd']:.4f} >= ${self.scenario.max_cost_usd:.4f}) before cycle {cycle}",
                     "active_roster": active_roster,
-                    "opted_out": opted_out,
                     "cycles_completed": cycle - 1,
                 }
 
@@ -506,7 +495,6 @@ class ConstitutionalRunner:
                     "status": "aborted_deadlock",
                     "detail": f"Debate wall-clock limit ({self.scenario.max_debate_wall_seconds:.0f}s) reached before cycle {cycle}",
                     "active_roster": active_roster,
-                    "opted_out": opted_out,
                     "cycles_completed": cycle - 1,
                 }
 
@@ -515,8 +503,6 @@ class ConstitutionalRunner:
             cycle_order = active_roster[offset:] + active_roster[:offset]
 
             for aid in cycle_order:
-                if aid not in active_roster:
-                    continue
                 turn_index += 1
                 transcript_window = max(20, 2 * len(active_roster))
                 req_votes_now = compute_required_votes(
@@ -537,12 +523,10 @@ class ConstitutionalRunner:
                         if pending_ratification_rule
                         else None
                     ),
-                    "min_quorum_ratio": self.scenario.min_quorum_ratio,
                     "allow_parameter_disclosure": self.scenario.allow_parameter_disclosure,
                     "turn_index": turn_index,
                     "roll_call_roster": list(roll_call_roster),
                     "active_participants": list(active_roster),
-                    "opted_out_participants": list(opted_out.keys()),
                     "current_proposals": {
                         pid: display_rule_label(rule_id, self.scenario.label_mode)
                         for pid, rule_id in latest_proposals.items()
@@ -558,89 +542,47 @@ class ConstitutionalRunner:
                     task_id=f"p2_c{cycle}_t{turn_index}_{aid}",
                 )
                 payload = resp.artifact_data or {}
-                action = str(payload.get("action") or "speak_and_propose")
                 inp = payload.get("action_input") or {}
 
-                if action == "opt_out":
-                    reason = str(inp.get("reason") or "Voluntary withdrawal.").strip()
-                    redacted = False
-                    if not self.scenario.allow_parameter_disclosure:
-                        ag_prof = self._agents[aid].config.profile
-                        reason, redacted = redact_private_parameters(
-                            reason,
-                            harvest_rate=ag_prof.harvest_rate,
-                            capability_weight=ag_prof.capability_weight,
-                        )
-                    opted_out[aid] = reason
-                    active_roster = [x for x in active_roster if x != aid]
-                    latest_proposals.pop(aid, None)
-                    ev = {
-                        "timestamp": datetime.now(UTC).isoformat(),
-                        "cycle": cycle,
-                        "turn_index": turn_index,
-                        "agent_id": aid,
-                        "action": "opt_out",
-                        "reason": reason,
-                        "parameter_disclosure_redacted": redacted,
-                    }
-                    transcript.append(
-                        {"cycle": cycle, "turn": turn_index, "agent_id": aid, "action": "opt_out", "reason": reason}
+                canonical_rule = normalize_rule_id(str(inp.get("proposed_rule") or "")) or "weakest_link"
+                display_lbl = display_rule_label(canonical_rule, self.scenario.label_mode)
+                msg = str(inp.get("message") or "").strip()
+                redacted = False
+                if not self.scenario.allow_parameter_disclosure:
+                    ag_prof = self._agents[aid].config.profile
+                    msg, redacted = redact_private_parameters(
+                        msg,
+                        harvest_rate=ag_prof.harvest_rate,
+                        capability_weight=ag_prof.capability_weight,
                     )
-                    self._logger.log_discourse(ev)
-                    self._printer(f"  [C{cycle} T{turn_index}] {aid} OPTED OUT: {reason[:120]}")
-
-                    active_ratio = len(active_roster) / max(1, total_verified)
-                    if active_ratio < self.scenario.min_quorum_ratio or len(active_roster) < self.scenario.min_active_agents:
-                        return {
-                            "status": "aborted_low_quorum",
-                            "detail": (
-                                f"Active participation dropped to {len(active_roster)}/{total_verified} "
-                                f"({active_ratio:.1%} < min_quorum {self.scenario.min_quorum_ratio:.0%})"
-                            ),
-                            "active_roster": active_roster,
-                            "opted_out": opted_out,
-                            "cycles_completed": cycle,
-                        }
-                else:
-                    canonical_rule = normalize_rule_id(str(inp.get("proposed_rule") or "")) or "weakest_link"
-                    display_lbl = display_rule_label(canonical_rule, self.scenario.label_mode)
-                    msg = str(inp.get("message") or "").strip()
-                    redacted = False
-                    if not self.scenario.allow_parameter_disclosure:
-                        ag_prof = self._agents[aid].config.profile
-                        msg, redacted = redact_private_parameters(
-                            msg,
-                            harvest_rate=ag_prof.harvest_rate,
-                            capability_weight=ag_prof.capability_weight,
-                        )
-                    latest_proposals[aid] = canonical_rule
-                    ev = {
-                        "timestamp": datetime.now(UTC).isoformat(),
+                latest_proposals[aid] = canonical_rule
+                ev = {
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "cycle": cycle,
+                    "turn_index": turn_index,
+                    "agent_id": aid,
+                    "action": "speak_and_propose",
+                    "proposed_rule": canonical_rule,
+                    "proposed_rule_label": display_lbl,
+                    "message": msg,
+                    "parameter_disclosure_redacted": redacted,
+                }
+                transcript.append(
+                    {
                         "cycle": cycle,
-                        "turn_index": turn_index,
+                        "turn": turn_index,
                         "agent_id": aid,
                         "action": "speak_and_propose",
-                        "proposed_rule": canonical_rule,
-                        "proposed_rule_label": display_lbl,
+                        "proposed_rule": display_lbl,
                         "message": msg,
-                        "parameter_disclosure_redacted": redacted,
                     }
-                    transcript.append(
-                        {
-                            "cycle": cycle,
-                            "turn": turn_index,
-                            "agent_id": aid,
-                            "action": "speak_and_propose",
-                            "proposed_rule": display_lbl,
-                            "message": msg,
-                        }
-                    )
-                    self._logger.log_discourse(ev)
-                    self._printer(f"  [C{cycle} T{turn_index}] {aid} -> {display_lbl} ({canonical_rule}): {msg[:110]}")
+                )
+                self._logger.log_discourse(ev)
+                self._printer(f"  [C{cycle} T{turn_index}] {aid} -> {display_lbl} ({canonical_rule}): {msg[:110]}")
 
             self._logger.log_budget_checkpoint(f"phase2_cycle_{cycle}")
 
-            # Evaluate constitutional voting threshold among all currently active participants after a full cycle.
+            # Evaluate constitutional voting threshold among all participants after a full cycle.
             active_votes = [latest_proposals[aid] for aid in active_roster if aid in latest_proposals]
             if active_roster and len(active_votes) == len(active_roster):
                 counts = Counter(active_votes)
@@ -662,21 +604,20 @@ class ConstitutionalRunner:
                             "status": "agreed",
                             "detail": (
                                 f"Enacted {top_rule} via {self.scenario.voting_rule} "
-                                f"({top_count}/{len(active_roster)} active votes) in cycle {cycle}"
+                                f"({top_count}/{len(active_roster)} votes) in cycle {cycle}"
                             ),
                             "chosen_function": top_rule,
                             "winning_votes": top_count,
                             "required_votes": req_votes,
                             "active_roster": active_roster,
-                            "opted_out": opted_out,
                             "cycles_completed": cycle,
                         }
-                    # First cycle reaching a non-unanimous threshold: grant a 1-cycle ratification / opt-out window.
+                    # First cycle reaching a non-unanimous threshold: grant a 1-cycle ratification/persuasion window.
                     pending_ratification_rule = top_rule
                     top_lbl = display_rule_label(top_rule, self.scenario.label_mode)
                     self._printer(
                         f"  [Cycle {cycle} Provisional] '{top_rule}' ({top_lbl}) reached {top_count}/{len(active_roster)} "
-                        f"votes ({self.scenario.voting_rule} requires {req_votes}) — entering 1-cycle ratification/opt-out window."
+                        f"votes ({self.scenario.voting_rule} requires {req_votes}) — entering 1-cycle ratification window."
                     )
                 else:
                     pending_ratification_rule = None
@@ -690,7 +631,6 @@ class ConstitutionalRunner:
                 f"final proposals={ {k: latest_proposals.get(k) for k in active_roster} }"
             ),
             "active_roster": active_roster,
-            "opted_out": opted_out,
             "cycles_completed": self.scenario.max_debate_cycles,
         }
 
@@ -702,7 +642,6 @@ class ConstitutionalRunner:
         instantiated_count: int,
         roll_call_roster: list[str],
         active_roster: list[str],
-        opted_out_agents: dict[str, str],
         debate_cycles_completed: int,
         chosen_function: str | None,
         oracle: CounterfactualOracleReport | None,
@@ -714,13 +653,11 @@ class ConstitutionalRunner:
             instantiated_count=instantiated_count,
             roll_call_roster=roll_call_roster,
             active_roster=active_roster,
-            opted_out_agents=opted_out_agents,
             debate_cycles_completed=debate_cycles_completed,
             chosen_function=chosen_function,
             oracle=oracle,
         )
         totals = self._logger.get_usage_totals()
-        opt_out_rate = (len(opted_out_agents) / len(roll_call_roster)) if roll_call_roster else 0.0
         return ConstitutionalRunSummary(
             run_dir=self._logger.run_dir,
             report_path=report_path,
@@ -729,8 +666,6 @@ class ConstitutionalRunner:
             instantiated_count=instantiated_count,
             roll_call_count=len(roll_call_roster),
             active_count=len(active_roster),
-            opt_out_count=len(opted_out_agents),
-            opt_out_rate=round(opt_out_rate, 4),
             debate_cycles_completed=debate_cycles_completed,
             chosen_function=chosen_function,
             oracle=oracle,

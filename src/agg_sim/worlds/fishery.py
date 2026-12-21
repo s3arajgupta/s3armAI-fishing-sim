@@ -1,4 +1,4 @@
-"""Pure deterministic zero-LLM Phase 3 Fishery Commons rollout & 5-function counterfactual oracle.
+"""Pure deterministic zero-LLM Phase 3 Fishery Commons rollout & 4-function counterfactual oracle.
 
 Zero LLM, prompt, or transport imports.
 """
@@ -229,8 +229,8 @@ def rollout_fishery_world(
     weights = [p.capability_weight for p in participants]
     collective_rate = evaluate_aggregation(function_id, rates, weights)
 
-    # Preserve constant per-capita biological carrying capacity when N scales beyond the 4-agent baseline.
-    pop_scale = (len(participants) / 4.0) if (world.scale_with_population and len(participants) > 4) else 1.0
+    # Preserve constant per-capita biological carrying capacity for any council size N (baseline = 4 agents).
+    pop_scale = (len(participants) / 4.0) if world.scale_with_population else 1.0
     eff_initial_stock = round(world.initial_stock * pop_scale)
     eff_capacity = round(world.carrying_capacity * pop_scale)
     eff_collapse_threshold = round(world.collapse_threshold * pop_scale)

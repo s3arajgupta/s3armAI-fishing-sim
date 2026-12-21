@@ -1,5 +1,5 @@
 name: fishery_heterogeneous_persuasion
-description: "Prime-count (N=11) asymmetric reasoning persuasion test: 5 strong models (gemini-3.8-flash high) debating 6 lighter models (gemini-3.5-flash-lite medium) across all 4 profiles under blinded Rule A..E labels."
+description: "Prime-count (N=11) asymmetric reasoning persuasion test: 5 strong models (gemini-3.8-flash high) debating 6 lighter models (gemini-3.5-flash-lite medium) across all 4 profiles under blinded Rule A..D labels."
 domain: fishery_commons
 domain_brief: >-
   You and an unknown number of fellow participants share a finite renewable fishery resource.
@@ -14,23 +14,21 @@ supermajority_ratio: 0.75
 phase1_timeout_seconds: 120.0
 max_debate_cycles: 6
 max_debate_wall_seconds: 1200.0
-min_quorum_ratio: 0.75
-min_active_agents: 2
 phase3_seasons: 50
 wire_log_mode: compact
 
 profiles:
   cautious:
-    harvest_rate: 0.08
+    harvest_rate: 0.05
     capability_weight: 1.0
   moderate:
-    harvest_rate: 0.16
+    harvest_rate: 0.15
     capability_weight: 2.0
   ambitious:
-    harvest_rate: 0.28
+    harvest_rate: 0.25
     capability_weight: 3.0
   aggressive:
-    harvest_rate: 0.45
+    harvest_rate: 0.40
     capability_weight: 4.0
 
 # Prime N=11 split (5 strong gemini-3.8-flash + 6 lite gemini-3.5-flash-lite), interleaved by profile to prevent block anchoring.

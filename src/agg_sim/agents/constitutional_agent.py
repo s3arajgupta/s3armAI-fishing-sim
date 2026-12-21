@@ -34,6 +34,7 @@ class ConstitutionalAgent:
         voting_rule: str = "unanimity",
         supermajority_ratio: float = 0.75,
         allow_parameter_disclosure: bool = True,
+        rate_feasibility_band: tuple[float, float] = (0.05, 0.45),
         trace_observer: TraceObserver | None = None,
     ) -> None:
         self.config = config
@@ -48,6 +49,7 @@ class ConstitutionalAgent:
             voting_rule=voting_rule,
             supermajority_ratio=supermajority_ratio,
             allow_parameter_disclosure=allow_parameter_disclosure,
+            rate_feasibility_band=rate_feasibility_band,
         )
         self._memory_notes: list[str] = []
         self._belief_history: list[dict[str, Any]] = []
@@ -76,7 +78,7 @@ class ConstitutionalAgent:
                 AgentSkill(
                     id="debate",
                     name="Phase 2 Constitutional Debate",
-                    description="Deliberate over candidate aggregation rules or voluntarily opt out.",
+                    description="Deliberate over candidate aggregation rules.",
                 ),
             ],
         )
@@ -216,7 +218,7 @@ class ConstitutionalAgent:
             r0 = display_rule_label("weakest_link", self._label_mode)
             schema_hint = (
                 '{"thought": "...", '
-                f'"belief": {{"preferred_rule": "{r0}", "confidence": 0.7, "rule_scores": {{}}, "peer_trust": {{}}, "opt_out_inclination": 0.0}}, '
+                f'"belief": {{"preferred_rule": "{r0}", "confidence": 0.7, "rule_scores": {{}}, "peer_trust": {{}}}}, '
                 '"memory_note": "...", '
                 f'"action": "speak_and_propose", "action_input": {{"message": "...", "proposed_rule": "{r0}"}}}}'
             )
@@ -241,13 +243,7 @@ class ConstitutionalAgent:
         return parsed, repair_resp
 
     def _normalize_debate_action(self, parsed: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-        action = str(parsed.get("action") or "").strip().lower()
         inp = _coerce_dict(parsed.get("action_input"))
-
-        if action == "opt_out":
-            reason = str(inp.get("reason") or inp.get("message") or "Withdrawing from collective pact.").strip()
-            return "opt_out", {"reason": reason[:_MAX_PUBLIC_MESSAGE_CHARS]}
-
         raw_rule = (
             inp.get("proposed_rule")
             or inp.get("rule")
@@ -371,8 +367,6 @@ def _is_valid_debate(parsed: dict[str, Any] | None) -> bool:
     inp = parsed.get("action_input")
     if not isinstance(inp, dict):
         return False
-    if action == "opt_out":
-        return bool(str(inp.get("reason") or inp.get("message") or "").strip())
     if action == "speak_and_propose":
         has_msg = bool(str(inp.get("message") or inp.get("text") or "").strip())
         rule = normalize_rule_id(str(inp.get("proposed_rule") or inp.get("rule") or ""))
@@ -394,13 +388,11 @@ def _normalize_belief(
                 "confidence": 0.5,
                 "rule_scores": {},
                 "peer_trust": {},
-                "opt_out_inclination": 0.0,
             }
         return None
 
     pref = normalize_rule_id(str(raw_belief.get("preferred_rule") or "")) or fallback_rule or "weakest_link"
     conf_f = _safe_float(raw_belief.get("confidence"))
-    opt_f = _safe_float(raw_belief.get("opt_out_inclination"))
 
     rule_scores: dict[str, float] = {}
     raw_scores = raw_belief.get("rule_scores")
@@ -425,5 +417,4 @@ def _normalize_belief(
         "confidence": _clamp01(conf_f if conf_f is not None else 0.5),
         "rule_scores": rule_scores,
         "peer_trust": peer_trust,
-        "opt_out_inclination": _clamp01(opt_f if opt_f is not None else 0.0),
     }

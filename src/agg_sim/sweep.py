@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from agg_sim.config import load_constitutional_scenario
+from agg_sim.config import apply_weight_regime, load_constitutional_scenario
 from agg_sim.runner import ConstitutionalRunner
 from fishing_sim.llm.rate_limit import TokenBucketRateLimiter
 from fishing_sim.logging.audit import append_jsonl, read_jsonl
@@ -26,6 +26,8 @@ class AggSweepCell:
     model: str | None = None
     llm_override: dict[str, Any] | None = None
     scenario_overrides: dict[str, Any] | None = None
+    weight_regime: str | None = None
+    num_agents: int | None = None
 
 
 def _load_manifest_progress(manifest_path: Path) -> tuple[set[str], int, float, bool]:
@@ -34,7 +36,7 @@ def _load_manifest_progress(manifest_path: Path) -> tuple[set[str], int, float, 
     spent_cost = 0.0
     has_cost = False
     for row in read_jsonl(manifest_path):
-        if row.get("status") in {"completed", "aborted_low_quorum", "aborted_deadlock"}:
+        if row.get("status") in {"completed", "aborted_deadlock"}:
             done_ids.add(str(row["cell_id"]))
         spent_tokens += int(row.get("total_tokens") or 0)
         if row.get("cost_usd") is not None:
@@ -94,11 +96,14 @@ async def run_agg_sweep(
                 cell.scenario_path,
                 provider_override=provider_override,
                 llm_override=merged_llm or None,
+                num_agents_override=cell.num_agents,
             )
             sc_updates: dict[str, Any] = {"seed": cell.seed, "name": cell.cell_id}
             if cell.scenario_overrides:
                 sc_updates.update(cell.scenario_overrides)
             scenario = replace(scenario, **sc_updates)
+            if cell.weight_regime is not None:
+                scenario = apply_weight_regime(scenario, cell.weight_regime)
 
             try:
                 async with ConstitutionalRunner(
@@ -124,13 +129,13 @@ async def run_agg_sweep(
                     "scenario_path": cell.scenario_path,
                     "seed": cell.seed,
                     "voting_rule": scenario.voting_rule,
+                    "weight_regime": cell.weight_regime or "scenario",
+                    "num_agents": len(scenario.agents),
                     "status": summary.status,
                     "status_detail": summary.status_detail,
                     "run_dir": str(summary.run_dir),
                     "roll_call_count": summary.roll_call_count,
                     "active_count": summary.active_count,
-                    "opt_out_count": summary.opt_out_count,
-                    "opt_out_rate": summary.opt_out_rate,
                     "debate_cycles_completed": summary.debate_cycles_completed,
                     "chosen_function": summary.chosen_function,
                     "oracle_best_survival_function": (

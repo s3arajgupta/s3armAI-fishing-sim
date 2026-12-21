@@ -131,7 +131,6 @@ def _extract_agg_run(
                         "proposed_rule": action_input.get("proposed_rule", ""),
                         "belief_preferred_rule": belief.get("preferred_rule", ""),
                         "belief_confidence": belief.get("confidence", ""),
-                        "belief_opt_out_inclination": belief.get("opt_out_inclination", ""),
                         "belief_peer_trust_mean": trust_mean,
                         "belief_score_weakest_link": rscores.get("weakest_link", ""),
                         "belief_score_average": rscores.get("average", ""),
@@ -321,30 +320,32 @@ def export_target(target_dir: Path, out_dir: Path | None = None) -> list[Path]:
 
     written: list[Path] = []
     if agg_traces or agg_discourse or agg_oracle:
-        written.append(
-            _write_csv(
-                dest / "traces.csv",
-                agg_traces,
-                [
-                    "run_id", "run_name", "domain", "seed", "label_mode", "voting_rule", "amendment_mode",
-                    "allow_parameter_disclosure", "git_commit", "epoch", "agent_id", "profile", "provider",
-                    "model", "phase", "cycle", "turn_index", "action", "proposed_rule",
-                    "belief_preferred_rule", "belief_confidence", "belief_opt_out_inclination",
-                    "belief_peer_trust_mean", "belief_score_weakest_link", "belief_score_average",
-                    "belief_score_weighted_sum", "belief_score_best_shot", "belief_score_summation",
-                    "memory_note", "thought", "has_native_thinking", "raw_thinking_chars", "repaired",
-                    "truncated_by_budget", "prompt_tokens", "completion_tokens", "reasoning_tokens",
-                    "latency_ms", "cost_usd",
-                ],
-            )
+        has_summation = any(str(row.get("belief_score_summation", "")).strip() != "" for row in agg_traces)
+        trace_cols = [
+            "run_id", "run_name", "domain", "seed", "label_mode", "voting_rule", "amendment_mode",
+            "allow_parameter_disclosure", "git_commit", "epoch", "agent_id", "profile", "provider",
+            "model", "phase", "cycle", "turn_index", "action", "proposed_rule",
+            "belief_preferred_rule", "belief_confidence",
+            "belief_peer_trust_mean", "belief_score_weakest_link", "belief_score_average",
+            "belief_score_weighted_sum", "belief_score_best_shot",
+        ]
+        if has_summation:
+            trace_cols.append("belief_score_summation")
+        trace_cols.extend(
+            [
+                "memory_note", "thought", "has_native_thinking", "raw_thinking_chars", "repaired",
+                "truncated_by_budget", "prompt_tokens", "completion_tokens", "reasoning_tokens",
+                "latency_ms", "cost_usd",
+            ]
         )
+        written.append(_write_csv(dest / "traces.csv", agg_traces, trace_cols))
         written.append(
             _write_csv(
                 dest / "discourse.csv",
                 agg_discourse,
                 [
                     "run_id", "run_name", "seed", "epoch", "timestamp", "cycle", "turn_index", "agent_id",
-                    "action", "proposed_rule", "proposed_rule_label", "message", "reason",
+                    "action", "proposed_rule", "proposed_rule_label", "message",
                     "parameter_disclosure_redacted",
                 ],
             )

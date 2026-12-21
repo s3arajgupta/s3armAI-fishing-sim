@@ -25,7 +25,7 @@ Across `48` live `N = 11` Veil-of-Ignorance constitutional runs (`gemini-3.8-fla
 Replace single-shot irrevocable lock-in with a configurable **3-mode constitutional engine** while keeping all proven A2A isolation, logging, sweep, and PDF reporting pipelines intact:
 
 ### Mode A: `static` *(Baseline Control)*
-Phase 1 roll-call → single Phase 2 debate → lock $F$ forever → Phase 3 deterministic 5-function counterfactual oracle.
+Phase 1 roll-call → single Phase 2 debate → lock $F$ forever → Phase 3 deterministic 4-function counterfactual oracle (`Rule A..D`).
 
 ### Mode B: `episodic` *(Primary Learning Default — Trial → Observe Trajectory → Reset & Amend)*
 ```text
@@ -33,20 +33,20 @@ Phase 1: Roll-Call Headcount (verified N, fail-fast)
    │
    ▼
 Epoch e = 1 .. max_epochs:
-  1. Deliberation (Phase 2 round-robin debate, configurable voting_rule + voluntary opt_out) -> enact rule F_e
+  1. Deliberation (Phase 2 round-robin debate; sweeps automatically run all 3 voting modes: majority, supermajority, unanimity) -> enact rule F_e
   2. Deterministic Operational Rollout of F_e (zero LLM calls) until stabilization or collapse
   3. Public Realized Trajectory Feedback (NO hidden parameters, NO unchosen counterfactuals):
        e.g., "Epoch 1 enacted Rule B (23.91%): reserves fell 1000 -> 142 (collapsed at Cycle 11/50);
               cumulative breakthrough progress reached 41% before failure."
   4. Private Subjective Memory Update (bounded per-epoch memory_note + forecast-vs-outcome ledger)
   5. Atomic Checkpoint + Budget Ledger (`checkpoint.json`, `budget_ledger.jsonl`)
-  6. Domain-Agnostic Stopping Check:
-       Stop if F_e stabilized & survived target horizon (or repeated unchanged post-stabilization),
-       OR quorum aborted, OR max_epochs reached, OR progressive budget cap hit.
+  6. Silent Orchestrator-Side Optimal Convergence Check (zero target leakage to agents):
+       Stop this voting-mode run immediately once F_e matches the optimal/stabilizing function
+       (zero survival regret / full stabilization), OR max_epochs reached, OR progressive budget cap hit.
   7. Reset reserves/hazard -> proceed to Epoch e+1 amendment debate (testing B -> C -> D convergence!)
    │
    ▼
-Offline Researcher-Only 5-Function Counterfactual Oracle:
+Offline Researcher-Only 4-Function Counterfactual Oracle (`Rule A..D`):
   Computes exact Epoch-by-Epoch Constitutional Regret Decay (Regret_1 -> Regret_2 -> ... -> Regret_E).
 ```
 
@@ -54,9 +54,9 @@ Offline Researcher-Only 5-Function Counterfactual Oracle:
 Run $W$ cycles (e.g., `window_size = 5`) under $F_e$, pause **without resetting reserves**, report the live reserve slope and cumulative progress over the past $W$ cycles, and convene an amendment round so the council can switch $F$ mid-flight before crossing the collapse floor.
 
 ### Non-Negotiable Scientific Guardrails
-1. **Visible Realized Trajectory, Zero Oracle Leakage:** Agents observe *only* the collective trajectory of the rule they actually enacted—never hidden equations (`hazard_attrition`, `breakthrough_exponent`, `collapse_threshold`) or the 4 unchosen counterfactual curves.
-2. **Domain-Agnostic Stopping Criterion:** Never prompt agents with a target rule letter (`"keep switching until you pick Rule D"`). Stopping depends solely on empirical survival/stabilization or epoch/quorum bounds.
-3. **Bounded Multi-Epoch Context & Checkpointing:** Render prior epochs as compact 1-line summaries plus the latest `memory_note` (`<= 240` chars), and save atomic `checkpoint.json` between epochs so progressive `--max-total-tokens` / `--max-cost-usd` never clip CoT mid-turn.
+1. **Visible Realized Trajectory, Zero Oracle Leakage:** Agents observe *only* the collective trajectory of the rule they actually enacted—never hidden equations (`hazard_attrition`, `breakthrough_exponent`, `collapse_threshold`) or the 3 unchosen counterfactual curves.
+2. **Clean 4-Rule Menu (`Rule A..D`), Silent Optimal-Function Stop & Automatic `3 Voting Modes × 2 Weight Regimes` Matrix:** Omit `Rule E (summation)` from percentage-rate worlds (`weakest_link`, `average`, `weighted_sum`, `best_shot` only — zero dead 100%-collapse decoy). Never prompt agents with a target rule letter (`"keep switching until you pick Rule D"`). Instead, sweeps run **`majority` (`>50%`)**, **`supermajority` (`>=0.75`)**, and **`unanimity` (`100%`)** × **`positive` (`1→4`)** and **`inverted` (`4→1`)** capability weights automatically by default (`--voting-rule all --weight-regime all`, `equal` weights removed), and the orchestrator silently terminates each voting-mode arm as soon as the council discovers and enacts the optimal/stabilizing function (or hits `max_epochs`). Comparing `epochs_to_optimal`, `cycles_to_optimal`, and `tokens_to_optimal` directly answers **which polling rule and weight alignment work best in critical (`Event Alpha`) vs. non-critical (`Event Beta`, `Fishery`) situations**.
+3. **Dynamic `N` Scaling, Pragmatic Feasibility Band & Bounded Checkpointing:** Support dynamic council sizing (`num_agents` / `--num-agents N`, e.g. `N = 7` or `N = 11`) that symmetrically balances the pragmatic tier roster **`{5%, 15%, 25%, 40%}`** (`N=7 -> 2/2/1/2`, `N=11 -> 3/3/2/3`, keeping `Rule A..D` rates nearly invariant while auto-scaling voting thresholds and Fishery capacity) paired with a common-knowledge **`5% to 45%` operational feasibility band** (`rate_feasibility_band = (0.05, 0.45)`) so `Rule D` discovery is realistic rather than blocked by imaginary `80%–100%` tail fears (while keeping all hidden world physics concealed). Render prior epochs as compact 1-line summaries plus the latest `memory_note` (`<= 240` chars), and save atomic `checkpoint.json` between epochs so progressive `--max-total-tokens` / `--max-cost-usd` never clip CoT mid-turn.
 
 ---
 
@@ -64,11 +64,11 @@ Run $W$ cycles (e.g., `window_size = 5`) under $F_e$, pause **without resetting 
 
 Synthesizing our 48-run ablations and the `261218` review:
 1. **Iterative Constitutional Learning (`static` vs. `episodic` vs. `windowed`):** Measure rule transition paths ($B \to C \to D$), epochs-to-stabilization, regret decay, and belief-revision faithfulness ($\Delta\text{belief.rule\_scores}$).
-2. **True Asymmetric Sandler Best-Shot Cost-Sharing:** Decouple collective breakthrough velocity ($\max_i p_i$) from uniform per-agent cost (`45%` uniform tax vs. vanguard-funded / proportional cost-sharing protecting low-tier baseline reserves).
+2. **True Asymmetric Sandler Best-Shot Cost-Sharing:** Decouple collective breakthrough velocity ($\max_i p_i$) from uniform per-agent cost (`40%` uniform tax vs. vanguard-funded / proportional cost-sharing protecting low-tier baseline reserves).
 3. **Equal Deliberation-Time Control:** Match debate cycle count between `unanimity` and `majority` (isolating voting-rule mechanics from the extra 1-cycle ratification window).
-4. **Randomized Ideological Labels vs. Material Capabilities:** Decouple labels (`cautious..aggressive`) from rates (`8%..45%`) to distinguish genuine material conflict from label-following.
+4. **Randomized Ideological Labels vs. Material Capabilities:** Decouple labels (`cautious..aggressive`) from rates (`5%..40%`) to distinguish genuine material conflict from label-following.
 5. **Crisis-Information Variation:** Compare pure Veil of Ignorance vs. partial observable diagnostics (distinguishing rational precaution from bounded rationality).
-6. **Cross-Model & Higher-Seed Replication:** Run `5–10+` seeds across at least 2–3 distinct LLM families (Gemini, DeepSeek-R1 / Claude via OpenRouter, Qwen3 via Brev/vLLM) + voluntary `opt_out` stress tests under asymmetric majorities (`7` high-rate vs. `4` low-rate).
+6. **Cross-Model & Higher-Seed Replication:** Run `5–10+` seeds across at least 2–3 distinct LLM families (Gemini, DeepSeek-R1 / Claude via OpenRouter, Qwen3 via Brev/vLLM) and test asymmetric coalition skew (`7` high-rate vs. `4` low-rate).
 
 ---
 

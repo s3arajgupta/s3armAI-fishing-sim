@@ -9,7 +9,7 @@ This directory contains the portable rules, playbooks, and zero-dependency scrip
 | Rule File | Scope | What It Enforces |
 | :--- | :--- | :--- |
 | [fishing-sim-agents.md](./rules/fishing-sim-agents.md) | **Core shared A2A & seasonal-game invariants** | Deep JSON-RPC A2A isolation, privacy firewall (`enforce_privacy_guard=True`), provider-agnostic LLM adapters, dual CoT capture, non-misleading local tools, progressive checkpoints, Windows Proactor filter, and CI gates (`ruff`, `mypy`, `pytest`). |
-| [agg-sim-agents.md](./rules/agg-sim-agents.md) | **Constitutional Aggregation & Learning invariants** *(mirrored in `src/agg_sim/AGENTS.md`)* | Double-blind rules (`Rule A..E`) & abstract entities (`Event Alpha`/`Event Beta`), neutral-tier vs. persona separation, structural non-disclosure (`allow_parameter_disclosure`), `static` / `episodic` / `windowed` Constitutional Learning modes, visible realized trajectory with zero oracle leakage, and zero-penalty `opt_out`. |
+| [agg-sim-agents.md](./rules/agg-sim-agents.md) | **Constitutional Aggregation & Learning invariants** *(mirrored in `src/agg_sim/AGENTS.md`)* | Double-blind 4-rule menu (`Rule A..D`), `5%–45%` feasibility band, dynamic `num_agents` scaling, abstract entities (`Event Alpha`/`Event Beta`), neutral-tier vs. persona separation, structural non-disclosure (`allow_parameter_disclosure`), `static` / `episodic` / `windowed` Constitutional Learning modes, and visible realized trajectory with zero oracle leakage. |
 
 ---
 

@@ -14,13 +14,12 @@ CANONICAL_FUNCTIONS: tuple[str, ...] = (
     "average",
     "weighted_sum",
     "best_shot",
-    "summation",
 )
 
 
 @dataclass(frozen=True)
 class AggregationRuleSpec:
-    """Metadata describing one of the five constitutional aggregation rules."""
+    """Metadata describing one of the four constitutional aggregation rules."""
 
     canonical_id: str
     blinded_code: str
@@ -58,13 +57,6 @@ RULE_CATALOG: tuple[AggregationRuleSpec, ...] = (
         blinded_description="Maximum of all active participants' frozen policy rates: max(p_1, ..., p_N).",
         named_description="Best Shot (max): adopts the highest active participant's rate as the collective rate.",
     ),
-    AggregationRuleSpec(
-        canonical_id="summation",
-        blinded_code="Rule E",
-        named_title="Summation",
-        blinded_description="Additive sum of all active participants' frozen policy rates, capped at 100%: min(1.0, sum(p_i)).",
-        named_description="Summation (sum): aggregates all active participants' independent rates additively, capped at 100%.",
-    ),
 )
 
 _BY_CANONICAL: dict[str, AggregationRuleSpec] = {r.canonical_id: r for r in RULE_CATALOG}
@@ -91,8 +83,6 @@ _ALIASES.update(
         "d": "best_shot",
         "max": "best_shot",
         "maximum": "best_shot",
-        "e": "summation",
-        "sum": "summation",
     }
 )
 
@@ -146,7 +136,7 @@ def evaluate_aggregation(
     rates: Sequence[float],
     weights: Sequence[float] | None = None,
 ) -> float:
-    """Compute collective policy intensity in [0.0, 1.0] for one of the 5 aggregation functions."""
+    """Compute collective policy intensity in [0.0, 1.0] for one of the 4 aggregation functions."""
     canonical = normalize_rule_id(function_id)
     if canonical is None:
         raise ValueError(f"Unknown aggregation function {function_id!r}; expected one of {CANONICAL_FUNCTIONS}")
@@ -171,8 +161,6 @@ def evaluate_aggregation(
         result = sum(w * v for w, v in zip(norm_w, vals, strict=True))
     elif canonical == "best_shot":
         result = max(vals)
-    elif canonical == "summation":
-        result = min(1.0, sum(vals))
     else:  # pragma: no cover
         raise ValueError(f"Unhandled aggregation function {canonical!r}")
 

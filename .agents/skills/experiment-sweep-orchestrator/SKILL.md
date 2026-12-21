@@ -21,9 +21,9 @@ Scale single A2A runs into resumable factorial sweeps (`arms × models × seeds`
 
 ### 1. Always Validate Offline With `--mock` First
 ```powershell
-# Constitutional lab dry run:
+# Constitutional lab dry run (automatically sweeps 3 voting modes x 2 weight regimes [positive & inverted]):
 agg-sim sweep `
-  --scenario configs/agg_sim/acute_deadly_neutral_equal_weights.yaml `
+  --scenario configs/agg_sim/acute_deadly_neutral_google_ai_studio.yaml `
   --scenario configs/agg_sim/acute_deadly_neutral_opaque.yaml `
   --seeds 42 43 --max-parallel 2 --sweep-dir runs/agg_dry_run --mock
 
@@ -34,6 +34,7 @@ fishing-sim sweep `
   --seeds 42 43 --max-parallel 2 --wire-log-mode compact --mock
 ```
 - Pass `--scenario` multiple times to cover all arms across identical seeds.
+- In `agg-sim sweep`, **all 3 voting modes (`majority`, `supermajority`, `unanimity`) × both capability-weight regimes (`positive` `1..K`, `inverted` `K..1`) run automatically by default** (`--voting-rule all --weight-regime all`, `6` cells per scenario × seed) so every sweep directly compares polling rules and weight alignments without per-mode YAML duplication (pass `--voting-rule <single|scenario>` or `--weight-regime <positive|inverted|scenario>` to restrict).
 - Use `--wire-log-mode compact` (or `off`) on long horizons or multi-epoch Constitutional Learning sweeps to keep `a2a_wire.jsonl` small without affecting private traces.
 
 ### 2. Shared Adaptive RPM/TPM Pacing & Windows TLS Hygiene

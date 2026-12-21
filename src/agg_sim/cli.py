@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 from agg_sim.audit import export_run_to_csv, format_trace_inspection
-from agg_sim.config import load_constitutional_scenario
+from agg_sim.config import apply_weight_regime, load_constitutional_scenario
 from agg_sim.runner import ConstitutionalRunner
 from agg_sim.sweep import AggSweepCell, run_agg_sweep
 from fishing_sim.cli import add_shared_llm_args, collect_llm_override
@@ -20,17 +20,33 @@ from fishing_sim.config.workflow_loader import WIRE_LOG_MODE_CHOICES, load_doten
 
 _LABEL_MODES = ["blinded", "named"]
 _VOTING_RULES = ["unanimity", "supermajority", "majority"]
+_WEIGHT_REGIMES = ["positive", "inverted"]
+_ALL_VOTING_MODES = ("majority", "supermajority", "unanimity")
+_ALL_WEIGHT_REGIMES = ("positive", "inverted")
+_SWEEP_VOTING_CHOICES = ["all", "scenario", *_VOTING_RULES]
+_SWEEP_WEIGHT_CHOICES = ["all", "scenario", *_WEIGHT_REGIMES]
 
 
-def _add_common_args(cmd: argparse.ArgumentParser) -> None:
+def _add_common_args(cmd: argparse.ArgumentParser, *, is_sweep: bool = False) -> None:
     add_shared_llm_args(cmd)
     cmd.add_argument("--label-mode", choices=_LABEL_MODES, default=None, help="Rule labeling mode: blinded (Rule A..E) or named")
-    cmd.add_argument(
-        "--voting-rule",
-        choices=_VOTING_RULES,
-        default=None,
-        help="Constitutional voting threshold: unanimity (100%%), supermajority (>=ratio), or majority (>50%%)",
-    )
+    if is_sweep:
+        cmd.add_argument(
+            "--voting-rule",
+            choices=_SWEEP_VOTING_CHOICES,
+            default="all",
+            help=(
+                "Voting modes to sweep: 'all' (default — runs majority, supermajority, and unanimity automatically), "
+                "'scenario' (use each YAML's voting_rule), or a single mode (majority|supermajority|unanimity)"
+            ),
+        )
+    else:
+        cmd.add_argument(
+            "--voting-rule",
+            choices=_VOTING_RULES,
+            default=None,
+            help="Constitutional voting threshold: unanimity (100%%), supermajority (>=ratio), or majority (>50%%)",
+        )
     cmd.add_argument(
         "--supermajority-ratio",
         type=float,
@@ -43,8 +59,33 @@ def _add_common_args(cmd: argparse.ArgumentParser) -> None:
         default=None,
         help="Enforce structural non-disclosure of private rates and capability weights during Phase 2 debate",
     )
+    if is_sweep:
+        cmd.add_argument(
+            "--weight-regime",
+            choices=_SWEEP_WEIGHT_CHOICES,
+            default="all",
+            help=(
+                "Capability-weight regimes to sweep: 'all' (default — runs positive 1..K and inverted K..1 automatically), "
+                "'scenario' (use each YAML's weights as written), or a single regime (positive|inverted)"
+            ),
+        )
+    else:
+        cmd.add_argument(
+            "--weight-regime",
+            choices=_WEIGHT_REGIMES,
+            default=None,
+            help="Optional capability-weight override: positive (1..K ascending by rate) or inverted (K..1 descending by rate)",
+        )
+    cmd.add_argument(
+        "--num-agents",
+        type=int,
+        default=None,
+        help=(
+            "Dynamically resize the council to N participants (N >= 2), symmetrically balancing operational tiers "
+            "while auto-scaling voting thresholds and fishery carrying capacity"
+        ),
+    )
     cmd.add_argument("--max-debate-cycles", type=int, default=None, help="Override max Phase 2 round-robin cycles")
-    cmd.add_argument("--min-quorum-ratio", type=float, default=None, help="Override minimum active quorum ratio (e.g. 0.75)")
     cmd.add_argument("--phase3-seasons", type=int, default=None, help="Override Phase 3 deterministic rollout seasons (default 50)")
     cmd.add_argument("--wire-log-mode", choices=WIRE_LOG_MODE_CHOICES, default=None, help="A2A wire log mode (full|compact|off)")
     cmd.add_argument("--max-cost-usd", type=float, default=None, help="Progressive USD cap checked between cycles/cells")
@@ -76,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
     sweep_cmd.add_argument("--seeds", nargs="+", type=int, default=[42, 43], help="Seed list for replication")
     sweep_cmd.add_argument("--sweep-dir", default="runs/agg_sim_sweep", help="Output directory for manifest.jsonl and runs/")
     sweep_cmd.add_argument("--max-parallel", type=int, default=2, help="Max concurrent simulation runs")
-    _add_common_args(sweep_cmd)
+    _add_common_args(sweep_cmd, is_sweep=True)
 
     inspect_cmd = sub.add_parser("inspect", help="Inspect private CoT, belief trajectories, and public actions")
     inspect_cmd.add_argument("run_dir", help="Path to saved agg_sim run directory")
@@ -101,7 +142,6 @@ def _collect_scenario_overrides(args: argparse.Namespace) -> dict[str, Any]:
         "voting_rule",
         "supermajority_ratio",
         "max_debate_cycles",
-        "min_quorum_ratio",
         "phase3_seasons",
         "wire_log_mode",
         "max_cost_usd",
@@ -131,9 +171,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.scenario,
             provider_override=provider_override,
             llm_override=llm_ov or None,
+            num_agents_override=args.num_agents,
         )
         if sc_ov:
             scenario = replace(scenario, **sc_ov)
+        if args.weight_regime is not None:
+            scenario = apply_weight_regime(scenario, args.weight_regime)
 
         printer = (lambda _msg: None) if args.quiet else print
         runner = ConstitutionalRunner(
@@ -156,22 +199,52 @@ def main(argv: Sequence[str] | None = None) -> int:
         cell_sc_ov = _collect_scenario_overrides(args)
         cell_sc_ov.pop("max_cost_usd", None)
         cell_sc_ov.pop("max_total_tokens", None)
+        sweep_voting = str(cell_sc_ov.pop("voting_rule", "all"))
+        if sweep_voting == "all":
+            voting_modes: tuple[str | None, ...] = _ALL_VOTING_MODES
+        elif sweep_voting == "scenario":
+            voting_modes = (None,)
+        else:
+            voting_modes = (sweep_voting,)
+
+        sweep_weight = str(args.weight_regime or "all")
+        if sweep_weight == "all":
+            weight_regimes: tuple[str | None, ...] = _ALL_WEIGHT_REGIMES
+        elif sweep_weight == "scenario":
+            weight_regimes = (None,)
+        else:
+            weight_regimes = (sweep_weight,)
 
         cells: list[AggSweepCell] = []
         for sc_path in args.scenario:
             stem = Path(sc_path).stem
-            for seed in args.seeds:
-                cells.append(
-                    AggSweepCell(
-                        cell_id=f"{stem}_seed{seed}",
-                        scenario_path=sc_path,
-                        seed=seed,
-                        provider=provider_override,
-                        model=args.model,
-                        llm_override=llm_ov or None,
-                        scenario_overrides=cell_sc_ov or None,
-                    )
-                )
+            for vmode in voting_modes:
+                for wreg in weight_regimes:
+                    for seed in args.seeds:
+                        per_cell_ov = dict(cell_sc_ov)
+                        id_parts = [stem]
+                        if args.num_agents is not None:
+                            id_parts.append(f"n{args.num_agents}")
+                        if vmode is not None:
+                            per_cell_ov["voting_rule"] = vmode
+                            id_parts.append(vmode)
+                        if wreg is not None:
+                            id_parts.append(wreg)
+                        id_parts.append(f"seed{seed}")
+                        cid = "_".join(id_parts)
+                        cells.append(
+                            AggSweepCell(
+                                cell_id=cid,
+                                scenario_path=sc_path,
+                                seed=seed,
+                                provider=provider_override,
+                                model=args.model,
+                                llm_override=llm_ov or None,
+                                scenario_overrides=per_cell_ov or None,
+                                weight_regime=wreg,
+                                num_agents=args.num_agents,
+                            )
+                        )
 
         sweep_summary = asyncio.run(
             run_agg_sweep(

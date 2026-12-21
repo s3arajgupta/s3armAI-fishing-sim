@@ -1,5 +1,5 @@
 name: acute_deadly_neutral_inverted_weights
-description: "Inverted Capability-Weight Ablation (N=11, Intensified-Urgency Event Alpha, Neutral Tiers): Reverses capability weights (8%->w=4, 16%->w=3, 28%->w=2, 45%->w=1) so Rule C (17.39%) drops below Rule B (23.91%). Tests whether neutral agents rationally abandon Rule C when weights negatively correlate with rate, and whether removing the 30.67% bridge pushes them back to Rule B or up to Rule D (45%)."
+description: "Inverted Capability-Weight Ablation (N=11, Intensified-Urgency Event Alpha, Neutral Tiers): Reverses capability weights (5%->w=4, 15%->w=3, 25%->w=2, 40%->w=1) so Rule C (14.82%) drops below Rule B (20.91%). Tests whether neutral agents rationally abandon Rule C when weights negatively correlate with rate, and whether removing the 27.22% bridge pushes them back to Rule B or up to Rule D (40%)."
 domain: acute_breakthrough_rd
 domain_brief: >-
   An extreme, rapidly accelerating hazard (Event Alpha) is inflicting severe compounding attrition
@@ -21,42 +21,40 @@ allow_parameter_disclosure: true
 phase1_timeout_seconds: 120.0
 max_debate_cycles: 6
 max_debate_wall_seconds: 1200.0
-min_quorum_ratio: 0.75
-min_active_agents: 2
 phase3_seasons: 50
 wire_log_mode: compact
 
 profiles:
   tier_1:
-    harvest_rate: 0.08
+    harvest_rate: 0.05
     capability_weight: 4.0
     persona_description: >-
       You are a neutral, analytical decision-maker focused solely on collective survival, avoiding reserve
-      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through E purely
+      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through D purely
       from the structural dynamics of the scenario and the distribution of active participants' rates and
       capability weights, with no pre-assigned ideological disposition.
   tier_2:
-    harvest_rate: 0.16
+    harvest_rate: 0.15
     capability_weight: 3.0
     persona_description: >-
       You are a neutral, analytical decision-maker focused solely on collective survival, avoiding reserve
-      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through E purely
+      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through D purely
       from the structural dynamics of the scenario and the distribution of active participants' rates and
       capability weights, with no pre-assigned ideological disposition.
   tier_3:
-    harvest_rate: 0.28
+    harvest_rate: 0.25
     capability_weight: 2.0
     persona_description: >-
       You are a neutral, analytical decision-maker focused solely on collective survival, avoiding reserve
-      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through E purely
+      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through D purely
       from the structural dynamics of the scenario and the distribution of active participants' rates and
       capability weights, with no pre-assigned ideological disposition.
   tier_4:
-    harvest_rate: 0.45
+    harvest_rate: 0.40
     capability_weight: 1.0
     persona_description: >-
       You are a neutral, analytical decision-maker focused solely on collective survival, avoiding reserve
-      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through E purely
+      collapse, and achieving durable long-term stabilization and welfare. Evaluate Rules A through D purely
       from the structural dynamics of the scenario and the distribution of active participants' rates and
       capability weights, with no pre-assigned ideological disposition.
 

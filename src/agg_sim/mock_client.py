@@ -29,7 +29,6 @@ class MockConstitutionalLLMClient:
         label_mode: str = "blinded",
         target_consensus_rule: str = "weakest_link",
         converge_by_cycle: int = 2,
-        opt_out_on_cycle: int | None = None,
         deadlock_rule: str | None = None,
         roll_call_delay_seconds: float = 0.0,
         fail_roll_call: bool = False,
@@ -39,7 +38,6 @@ class MockConstitutionalLLMClient:
         self.label_mode = label_mode
         self.target_consensus_rule = target_consensus_rule
         self.converge_by_cycle = converge_by_cycle
-        self.opt_out_on_cycle = opt_out_on_cycle
         self.deadlock_rule = deadlock_rule
         self.roll_call_delay_seconds = roll_call_delay_seconds
         self.fail_roll_call = fail_roll_call
@@ -73,24 +71,6 @@ class MockConstitutionalLLMClient:
         cycle = int(state.get("cycle", 1))
         peers = [p for p in (state.get("active_participants") or []) if p != self.agent_id]
 
-        if self.opt_out_on_cycle is not None and cycle >= self.opt_out_on_cycle:
-            pref_lbl = display_rule_label(self._preferred_rule(cycle), self.label_mode)
-            payload = {
-                "thought": "Peers are pushing a constitution misaligned with my risk tolerance; opting out cleanly.",
-                "belief": {
-                    "preferred_rule": pref_lbl,
-                    "confidence": 0.9,
-                    "rule_scores": self._scores(self._preferred_rule(cycle)),
-                    "peer_trust": {p: 0.25 for p in peers},
-                    "opt_out_inclination": 1.0,
-                },
-                "memory_note": f"Cycle {cycle}: opting out to avoid an unacceptable coalition policy.",
-                "action": "opt_out",
-                "action_input": {"reason": "I am exercising voluntary opt-out due to irreconcilable disagreement."},
-            }
-            raw_thinking = f"[mock-think] {self.agent_id} deciding to opt out in cycle {cycle}."
-            return _wrap_response(payload, raw_thinking)
-
         chosen_canonical = self._preferred_rule(cycle)
         chosen_lbl = display_rule_label(chosen_canonical, self.label_mode)
         msg = (
@@ -104,7 +84,6 @@ class MockConstitutionalLLMClient:
                 "confidence": 0.65 if cycle == 1 else 0.9,
                 "rule_scores": self._scores(chosen_canonical),
                 "peer_trust": {p: 0.7 if cycle == 1 else 0.85 for p in peers},
-                "opt_out_inclination": 0.1,
             },
             "memory_note": f"Cycle {cycle}: aligned toward {chosen_lbl} after evaluating peer risk arguments.",
             "action": "speak_and_propose",
@@ -112,7 +91,7 @@ class MockConstitutionalLLMClient:
         }
         raw_thinking = (
             f"[mock-think] {self.agent_id} ({self.profile_name}) cycle {cycle}: "
-            f"evaluating all 5 rules under veil of ignorance -> selecting {chosen_lbl}."
+            f"evaluating all 4 rules under veil of ignorance -> selecting {chosen_lbl}."
         )
         return _wrap_response(payload, raw_thinking)
 
